@@ -39,7 +39,7 @@ One HTML file drawn with three.js, with nothing to download. It follows your Oma
 
 ## For everyone
 
-- English, Portuguese, Spanish, French and German. It follows your system, or choose in the options. The translations were made by an AI and no native speaker has checked them yet, so corrections are welcome.
+- English, Portuguese, Spanish, French, German and Chinese (Simplified). It follows your system, or choose in the options. The translations were made by an AI and no native speaker has checked them yet, so corrections are welcome.
 - Playable by keyboard alone, with a gamepad, or with a mouse. The table, your tiles and the results are also there for screen readers, though this has been checked only by automated tests so far.
 - Options (O) for less movement and no glow. Less movement is the default if your system asks for it. Text colours are adjusted where a theme would make them hard to read.
 - If something goes wrong, the options have a log to look at or save. It stays on your computer, and leaves out file paths.

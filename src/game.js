@@ -103,7 +103,7 @@ function showRound() {
   const { winner, points, out, pair } = g.done; $('round').hidden = false; arrange();
   $('round-title').textContent = out === null ? say('blocked') : say(out === 0 && !g.two ? 'youOut' : 'out', { who: nameOf(out) });
   $('round-points').textContent = winner === null ? say('tie') : g.two || (winner && g.players === 2) ? say('roundPoints', { who: sideName(winner), n: points }) : say(winner ? 'theyScore' : g.players === 4 ? 'weScore' : 'youScore', { n: points });
-  tell([$('round-title').textContent, $('round-points').textContent].join('. ')); $('round-held').textContent = say('holding', { a: sideName(0), x: pair[0], b: sideName(1), y: pair[1] }); fill($('round-next'), champion(g) === null ? 'nextRound' : 'seeResult', { n: g.round + 1 });
+  tell(sentences([$('round-title').textContent, $('round-points').textContent], LANG)); $('round-held').textContent = say('holding', { a: sideName(0), x: pair[0], b: sideName(1), y: pair[1] }); fill($('round-next'), champion(g) === null ? 'nextRound' : 'seeResult', { n: g.round + 1 });
   if (winner === 0) sound(523, 0.3, 'triangle', 784, 0.13); else sound(262, 0.3, 'triangle', 220, 0.13);
 }
 function goOn() {
@@ -112,12 +112,12 @@ function goOn() {
   g = nextRound(g, shuffled()); veil = !!g.two; keep(); nextTurn(); noise(0.5, 0.18, 1500); step(0.7, null, () => arrange()); arrange();
 }
 // What a screen reader is told: a tile by its numbers, the open ends, and where the match stands.
-const called = t => core.TILES[t].join('-'), endsNow = () => say('endsAre', { list: [...new Set(g.line.arms.map(a => a.open))].map(n => say('digit', { n })).join(', ') });
-const standing = () => [$('turn').textContent, $('scores').textContent, g.line ? endsNow() : say('noTiles'), say('holds', { list: g.hands.map((h, p) => `${nameOf(p)} ${h.length}`).join(', ') }), ...g.kind !== 'block' && g.stock.length ? [say('stock', { n: g.stock.length })] : []].join('. ');
+const called = t => core.TILES[t].join('-'), endsNow = () => say('endsAre', { list: listed([...new Set(g.line.arms.map(a => a.open))].map(n => say('digit', { n })), LANG) });
+const standing = () => sentences([$('turn').textContent, $('scores').textContent, g.line ? endsNow() : say('noTiles'), say('holds', { list: listed(g.hands.map((h, p) => `${nameOf(p)} ${h.length}`), LANG) }), ...g.kind !== 'block' && g.stock.length ? [say('stock', { n: g.stock.length })] : []], LANG);
 // The hand as buttons: arrows choose, Enter plays.
 function readOut(need) {
   if (veil || !mine() || g.done) return mirror(say('handName'), [], 0, () => {}); const hand = handOf(g.turn);
-  mirror(say('handName'), hand.map(t => { const n = armsOf(t).length; return `${called(t)}, ${say(need === 'draw' || !n ? 'fitsNot' : n === 1 ? 'fitsOne' : 'fitsMany', { n })}`; }), at, i => { if (scenes.length || state !== 'playing' || !mine() || veil) return; if (duty(g) === 'draw') return commit('draw'); if (i !== at) { at = i; end = null; } play(); if (end !== null && !scenes.length) urge(say('whichEnd', { n: end + 1, on: armOpen(end) })); });
+  mirror(say('handName'), hand.map(t => { const n = armsOf(t).length; return listed([called(t), say(need === 'draw' || !n ? 'fitsNot' : n === 1 ? 'fitsOne' : 'fitsMany', { n })], LANG); }), at, i => { if (scenes.length || state !== 'playing' || !mine() || veil) return; if (duty(g) === 'draw') return commit('draw'); if (i !== at) { at = i; end = null; } play(); if (end !== null && !scenes.length) urge(say('whichEnd', { n: end + 1, on: armOpen(end) })); });
 }
 const armOpen = n => { const m = armsOf(handOf(g.turn)[at])[n]; return m && g.line ? g.line.arms[m.arm].open : ''; };
 const resting = () => state === 'playing' && !moving && !scenes.length;
