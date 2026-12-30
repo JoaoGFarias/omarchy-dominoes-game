@@ -1,5 +1,3 @@
 .playwright-cli/
 scratch.html
 node_modules/
-.stryker-tmp/
-reports/

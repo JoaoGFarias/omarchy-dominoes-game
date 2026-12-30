@@ -12,5 +12,15 @@
     "record": "RECORD=1 node --test test/table.test.js test/think.test.js",
     "check": "npm test && npm run coverage && npm run mutation",
     "browser": "bash scripts/browser.sh"
+  },
+  "mutation": {
+    "src/rules.js": [
+      "test/rules.test.js",
+      "test/table.test.js",
+      "test/think.test.js"
+    ],
+    "src/shared/kit.js": [
+      "test/kit.test.js"
+    ]
   }
 }
