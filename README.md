@@ -24,6 +24,8 @@ Dominoes for [Omarchy](https://omarchy.org) Game Vibes: against the computer, in
 | Esc or P | Pause, resume, or go back to the list |
 | M | Sound on or off |
 
+With a gamepad, the stick or the cross stands for the arrows. A plays, B chooses another tile, X suggests, Y draws, the left trigger reads out, Start pauses.
+
 The mouse works too: click a tile, then the end it should go to.
 
 One HTML file drawn with three.js, with nothing to download. It follows your Omarchy theme.
@@ -50,3 +52,9 @@ Change the parts in `src/`, then run `npm run build` to put them together into `
 - `npm run coverage` and `npm run mutation` hold the rules and the computer player in `src/rules.js`, and what all these games share in `src/shared/kit.js`, to 100% coverage and a 100% mutation score.
 - All texts are in `src/words.js` and `src/shared/words.js`, one block for each language.
 - `npm run browser` plays whole matches in a headless browser.
+
+## Notes
+
+It makes no network requests. Built with Claude Code.
+
+Licensed under the [WTFPL](LICENSE).
