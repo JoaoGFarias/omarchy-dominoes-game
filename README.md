@@ -24,7 +24,7 @@ Dominoes for [Omarchy](https://omarchy.org) Game Vibes: against the computer, in
 | Esc or P | Pause, resume, or go back to the list |
 | M | Sound on or off |
 
-With a gamepad, the stick or the cross stands for the arrows. A plays, B chooses another tile, X suggests, Y draws, the left trigger reads out, Start pauses.
+With a gamepad, the stick or the cross stands for the arrows. A plays, B chooses another tile, X suggests, Y draws, the left trigger reads out, Start pauses. On the title, pause, end and options screens the stick or the cross goes from button to button, A presses and B goes back.
 
 The mouse works too: click a tile, then the end it should go to.
 
@@ -57,4 +57,4 @@ Change the parts in `src/`, then run `npm run build` to put them together into `
 
 It makes no network requests. Built with Claude Code.
 
-Licensed under the [WTFPL](LICENSE).
+Licensed under the [MIT licence](LICENSE). The frame around the game (menus, input, loop) grew out of Omarchy's game template, also under the MIT licence, with its own notice in `LICENSE-omarchy`.

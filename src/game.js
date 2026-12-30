@@ -49,7 +49,7 @@ function build() {
   $('hint').onclick = askHint; $('draw').onclick = () => { wantDraw = true; };
   $('yield').onclick = resign;
 }
-function resized() { fitCamera(27.5, 17.6, { tilt: 1.02, target: [0, 0, 0.5], margin: 0.9 }); fitPixels(); shadows(true); }
+function resized() { fitCamera(27.5, 17.6, { tilt: 1.02, target: [0, 0, 0.5], margin: Math.min(0.9, 1 - 62 / innerHeight) }); fitPixels(); shadows(true); }
 
 // ---- Where every tile belongs --------------------------------------------------------------------
 // Tiles glide to their places by themselves, so nothing else has to move them.
@@ -103,9 +103,10 @@ function showRound() {
   const { winner, points, out, pair } = g.done; $('round').hidden = false; arrange();
   $('round-title').textContent = out === null ? say('blocked') : say(out === 0 && !g.two ? 'youOut' : 'out', { who: nameOf(out) });
   $('round-points').textContent = winner === null ? say('tie') : g.two || (winner && g.players === 2) ? say('roundPoints', { who: sideName(winner), n: points }) : say(winner ? 'theyScore' : g.players === 4 ? 'weScore' : 'youScore', { n: points });
-  tell(sentences([$('round-title').textContent, $('round-points').textContent], LANG)); $('round-held').textContent = say('holding', { a: sideName(0), x: pair[0], b: sideName(1), y: pair[1] }); fill($('round-next'), champion(g) === null ? 'nextRound' : 'seeResult', { n: g.round + 1 });
+  $('round-held').textContent = say('holding', { a: sideName(0), x: pair[0], b: sideName(1), y: pair[1] }); fill($('round-next'), champion(g) === null ? 'nextRound' : 'seeResult', { n: g.round + 1 }); tell(result());
   if (winner === 0) sound(523, 0.3, 'triangle', 784, 0.13); else sound(262, 0.3, 'triangle', 220, 0.13);
 }
+const result = () => sentences(['round-title', 'round-points', 'round-held', 'round-next'].map(id => $(id).textContent), LANG);
 function goOn() {
   $('round').hidden = true; const best = champion(g);
   if (best !== null) return finish(!!g.two || best === 0, g.two ? say('wins', { who: nameOf(best).toLocaleUpperCase(LANG) }) : say(best ? 'defeat' : 'victory'), say('final', { x: Math.max(...g.scores), y: Math.min(...g.scores), rounds: say('rounds', { n: g.round }) }));
@@ -119,6 +120,7 @@ function readOut(need) {
   if (veil || !mine() || g.done) return mirror(say('handName'), [], 0, () => {}); const hand = handOf(g.turn);
   mirror(say('handName'), hand.map(t => { const n = armsOf(t).length; return listed([called(t), say(need === 'draw' || !n ? 'fitsNot' : n === 1 ? 'fitsOne' : 'fitsMany', { n })], LANG); }), at, i => { if (scenes.length || state !== 'playing' || !mine() || veil) return; if (duty(g) === 'draw') return commit('draw'); if (i !== at) { at = i; end = null; } play(); if (end !== null && !scenes.length) urge(say('whichEnd', { n: end + 1, on: armOpen(end) })); });
 }
+const handOver = () => spoken('veil', { who: nameOf(g.turn) });
 const armOpen = n => { const m = armsOf(handOf(g.turn)[at])[n]; return m && g.line ? g.line.arms[m.arm].open : ''; };
 const resting = () => state === 'playing' && !moving && !scenes.length;
 const think = (effort, done) => ask({ view: viewOf(g, g.turn), seed: 1 + Math.floor(random() * 1e9), ...effort }, done);
@@ -135,12 +137,12 @@ function play() {
 function pointedEnd() { const p = pickPlane(-0.3); let best = -1, far = 1.6; if (p) ghosts.forEach((m, i) => { const d = m.visible ? Math.hypot(m.position.x - p.x, m.position.z - p.z) : 9; if (d < far) { far = d; best = i; } }); return best; }
 function pointedTile(hand) { let o = pick(hand.map(t => tiles[t]))?.object; while (o && o.userData.t === undefined) o = o.parent; return o ? hand.indexOf(o.userData.t) : -1; }
 function update(dt) {
-  runScenes(dt); if (state !== 'playing') return; hear(); if (scenes.length || state !== 'playing') return;
+  runScenes(dt); if (state !== 'playing') return; if (wasPressed('info')) urge(g.done && !$('round').hidden ? result() : veil ? handOver() : standing()); hear(); if (scenes.length || state !== 'playing') return;
   const go = wasPressed('action'), click = wasClicked(0), moved = pointerMoved(); if (g.done) { if (go || click) goOn(); return; }
   if (veil) { if (go || click) { veil = false; arrange(); sound(440, 0.06, 'triangle', 520, 0.1); } return; }
   const need = duty(g); if (!mine()) { if (need !== 'play') commit(need); else if (!waiting && !answer) think(EFFORT[g.level], r => commit(r.move)); return; }
-  if (need === 'pass') return commit('pass'); if (need === 'draw') { if (go || click || wantDraw || wasPressed('draw')) commit('draw'); return; }
-  if (wasPressed('info')) return urge(standing()); if (wasPressed('hint')) return askHint(); if (wasPressed('cancel') || wasClicked(2)) { end = null; return arrange(); }
+  if (need === 'pass') return commit('pass'); if (need === 'draw') { if (wasPressed('hint')) urge(say('tipDrawSaid')); if (go || click || wantDraw || wasPressed('draw')) commit('draw'); return; }
+  if (wasPressed('hint')) return askHint(); if (wasPressed('cancel') || wasClicked(2)) { end = null; return arrange(); }
   const hand = handOf(g.turn), list = armsOf(hand[at]), side = (wasPressed('right') || wasPressed('down') ? 1 : 0) - (wasPressed('left') || wasPressed('up') ? 1 : 0);
   if (side) { if (end !== null) { end = (end + side + list.length) % list.length; urge(say('whichEnd', { n: end + 1, on: armOpen(end) })); } else at = (at + side + hand.length) % hand.length; sound(300, 0.025, 'triangle', 330, 0.06); return arrange(); }
   if (moved || click) {
@@ -162,6 +164,7 @@ function draw(dt) {
   $('scores').textContent = say('score', { a: sideName(0), x: g.scores[0], b: sideName(1), y: g.scores[1], n: g.target });
   const count = g.kind === 'fives' && g.line ? say('endsAdd', { n: core.ends(g.line) }) : g.kind !== 'block' && g.players === 2 ? say('stock', { n: g.stock.length }) : ''; $('count').textContent = count; $('count').hidden = !count;
   $('foe').textContent = `${say(g.kind)}${g.two ? '' : ` · ${say(LEVELS[g.level])}`}`; $('draw').hidden = !(idle && need === 'draw'); $('hint').disabled = !(idle && need === 'play');
+  if (playing && veil && !g.done && !scenes.length) { const now = `veil ${g.list.length} ${g.round}`; if (now !== heldBack) { heldBack = now; tell(handOver()); } }
   if (playing && !g.done && !scenes.length && !veil && mine() && need !== 'pass') { const now = [g.list.length, g.round].join('|'); if (now !== heldBack) { heldBack = now; tell(say(need === 'draw' ? 'tipDrawSaid' : 'yourTurn')); } }
   readOut(need); if (veil && playing) fill($('tip'), 'veil', { who: nameOf(g.turn) }); else if (idle && need !== 'pass') fill($('tip'), need === 'draw' ? 'tipDraw' : g.must !== null ? 'tipMust' : end !== null ? 'tipArm' : g.line ? 'tipPlay' : 'tipLead'); else $('tip').textContent = '';
 }

@@ -44,7 +44,9 @@ function hear() { if (answer && !scenes.length && performance.now() >= answer.at
 // Choices on the title screen, remembered for next time.
 const opt = { who: 0, kind: 0, level: 1, target: 1, ...saved.get('options', {}) }, tally = saved.get('tally', {}); let fresh = false;
 function goodRow(id, names, at, act) { while ($(id).children.length < names.length) $(id).append(document.createElement('button')); names.forEach((name, n) => { const b = $(id).children[n]; b.textContent = name; b.classList.toggle('on', n === at); b.setAttribute('aria-pressed', n === at); b.onclick = () => act(n); }); }
-function choose(key, value) { opt[key] = value; saved.set('options', opt); fresh = true; reset(); sound(420 + value * 90, 0.07, 'triangle', 480 + value * 90, 0.12); }
+function choose(key, value) { opt[key] = value; saved.set('options', opt); fresh = true; reset(); urge(chosen(key)); sound(420 + value * 90, 0.07, 'triangle', 480 + value * 90, 0.12); }
+// What a choice on the title is and means, for a screen reader: the buttons don't say it when a key was used.
+const chosen = key => sentences([$({ who: 'who', kind: 'kinds', level: 'levels', target: 'targets' }[key]).querySelector('.on').textContent, key === 'target' ? '' : $(key === 'kind' ? 'kind-says' : 'tally').textContent], LANG);
 const tallyKey = () => `${opt.kind}-${opt.who}-${opt.level}`;
 function showChoices(waitingGame) {
   goodRow('who', ['duel', 'pairs', 'shared'].map(k => say(k)), opt.who, n => choose('who', n)); goodRow('kinds', KINDS.map(k => say(k)), opt.kind, n => choose('kind', n)); goodRow('levels', LEVELS.map(k => say(k)), opt.level, n => choose('level', n)); goodRow('targets', TARGETS.map(n => say('target', { n })), opt.target, n => choose('target', n));

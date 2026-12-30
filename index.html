@@ -29,6 +29,7 @@
   [hidden] { display: none !important; }
   #round { position: fixed; left: 50%; top: 44%; transform: translate(-50%, -50%); padding: 16px 38px; text-align: center; border-radius: 14px; background: color-mix(in srgb, var(--background) 93%, transparent); border: 2px solid var(--accent); } #round h2 { margin: 0; font-size: 30px; } #round p { margin: 8px 0; font-size: 19px; }
   #title h1 { margin-bottom: 6px; } #title p { margin: 5px 0; } #title .row { margin: 9px 0; }
+  @media (max-height: 420px) { #hud { inset: 6px 10px auto 10px; font-size: 13px; gap: 6px; } #hud > span, #tip { padding: 3px 8px; } #panel { inset: auto 10px 5px 10px; font-size: 13px; } #herald { top: 40px; font-size: 17px; } #round { padding: 8px 20px; } #round h2 { font-size: 22px; } #round p { margin: 4px 0; font-size: 14px; } }
   .rule { max-width: 720px; margin-inline: auto !important; }
   #help table { margin: 12px auto; border-spacing: 20px 6px; font-size: 18px; text-align: left; }
 </style>
@@ -205,6 +206,17 @@ function padKeys(pads, map) {
     if (y > 0.5) keys.add('ArrowDown');
   }
   return keys;
+}
+
+// Which button a push of the stick goes to, on a screen of them. spots: their middles, in reading order; at: the one
+// chosen now, or -1. Left and right go through all of them; up and down to the nearest in the next row. Both go round.
+function toward(spots, at, way) {
+  if (at < 0) return 0;
+  if (way === 'ArrowRight') return (at + 1) % spots.length;
+  if (way === 'ArrowLeft') return (at + spots.length - 1) % spots.length;
+  const here = spots[at], rows = spots.map(({ y }) => Math.round((y - here.y) / (way === 'ArrowDown' ? 10 : -10)));     // less than half a row apart is the same row
+  const far = i => (rows[i] > 0 ? rows[i] : rows[i] + 1000) * 10000 + Math.abs(spots[i].x - here.x);
+  return spots.reduce((best, _, i) => rows[i] !== 0 && (best === at || far(i) < far(best)) ? i : best, at);
 }
 // Every word the game shows, by language.
 const WORDS = {
@@ -499,12 +511,17 @@ addEventListener('click', () => _unlockSound());
 addEventListener('keyup', event => _held.delete(event.code));
 addEventListener('blur', () => _held.clear());
 
-// A gamepad presses the keys PAD gives for its buttons, and the arrows for its stick.
-let _padHeld = new Set();
+// A gamepad presses the keys PAD gives for its buttons, and the arrows for its stick. On the screens around the
+// game it goes from button to button instead: see _menu in aid.js. What is held as one gives way to the other
+// counts as held, not as pressed: the A that starts a round is not its first move.
+let _padHeld = new Set(), _padMenu = true;
 function _readPad() {
   let pads = []; try { pads = [...navigator.getGamepads()]; } catch {}
-  const now = padKeys(pads, { 0: 'Space', 9: 'Escape', 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight', ...PAD });
-  for (const key of now) { if (!_padHeld.has(key)) { _pressed.add(key); _stepPressed.add(key); } _held.set(`pad ${key}`, key); }
+  const menu = state !== 'playing', fixed = { 9: 'Escape', 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight' };
+  const now = padKeys(pads, menu ? { ...PAD, ...fixed, 0: 'press', 1: 'back' } : { 0: 'Space', ...fixed, ...PAD }), fresh = menu === _padMenu ? [...now].filter(key => !_padHeld.has(key)) : [];
+  _padMenu = menu;
+  if (menu) fresh.forEach(_menu); else for (const key of fresh) { _pressed.add(key); _stepPressed.add(key); }
+  for (const key of now) _held.set(`pad ${key}`, key);
   for (const key of _padHeld) if (!now.has(key)) _held.delete(`pad ${key}`);
   _padHeld = now;
 }
@@ -591,14 +608,16 @@ const put_ = (id, text) => { if ($(id).textContent !== text) $(id).textContent =
   const style = document.createElement('style'); style.textContent = `
     body { color: var(--text); font-family: ${FACE}; } .key, .screen h1, button b { color: var(--bright); } .dim { color: var(--soft); }
     button { color: var(--text); border-color: var(--edge); } .row, #hud, #panel { flex-wrap: wrap; } .screen { overflow: auto; } .screen > div { margin: auto; max-width: min(92vw, 1000px); box-sizing: border-box; outline: none; }
-    :focus-visible { outline: 3px solid var(--bright); outline-offset: 2px; } button.plain { background: none; border: none; padding: 4px 10px; font-size: 18px; } .away { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    :focus-visible, .by-pad .screen :is(button, select, input, textarea, a):focus { outline: 3px solid var(--bright); outline-offset: 2px; } button.plain { background: none; border: none; padding: 4px 10px; font-size: 18px; } .away { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     #options .row { align-items: center; justify-content: flex-start; margin: 10px 0; padding-left: calc(7.5em + 18px); } #options .row > span { width: 7.5em; margin-left: calc(-7.5em - 18px); text-align: right; margin-inline-end: 8px; } #log { width: min(80vw, 860px); height: 34vh; font: 13px monospace; background: var(--background); color: var(--text); pointer-events: auto; }
     /* Chinese may break after any letter: short labels stay whole, and no line is left with one letter. */
     button:lang(zh) { font-family: ${_face(true)}; } :is(h1, h2, button, td.key, .row > span, #hud > span):lang(zh) { word-break: keep-all; overflow-wrap: break-word; } :is(p, td):lang(zh) { text-wrap: pretty; }
     @media (max-height: 640px) { .screen > div { padding: 12px 24px; } .screen h1 { font-size: 34px; margin-bottom: 4px; } .screen p, button { font-size: 15px; } .row { margin: 5px 0 !important; } }
+    @media (max-height: 420px) { .screen > div { padding: 6px 16px; max-width: 97vw; } .screen h1 { font-size: 26px; margin: 0 !important; } .screen p, button, button.plain, #help table { font-size: 13px; } .screen p { margin: 2px 0 !important; } button { padding: 3px 10px; } button.plain { padding: 1px 8px; } .row { margin: 4px 0 !important; gap: 6px; } #options .row { gap: 6px 10px; font-size: 13px; } #help table { margin: 2px auto; border-spacing: 14px 1px; } }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }`; document.head.append(style);
   document.body.insertAdjacentHTML('beforeend', '<div id="live" class="away" aria-live="polite" aria-atomic="true"></div><div id="alert" class="away" aria-live="assertive" aria-atomic="true"></div><div id="mirror" class="away" role="group"></div><div id="options" class="screen"><div><h1 data-say="options"></h1><div id="settings"></div><p id="log-says" class="dim" data-say="logSays" hidden></p><textarea id="log" readonly hidden></textarea><p class="dim" data-say="back"></p></div></div>');
 }
+if (!document.querySelector('#over [data-say="optionsKey"]')) $('again').insertAdjacentHTML('afterend', '<p><button id="to-options-end" class="plain" data-say="optionsKey"></button></p>');
 const SCREENS = ['title', 'paused', 'over', 'help', 'options'];
 for (const id of SCREENS) { const box = $(id).firstElementChild, head = box.querySelector('h1'); head.id ||= `${id}-name`; box.tabIndex = -1; box.setAttribute('role', 'dialog'); box.setAttribute('aria-labelledby', head.id); }
 $('over').firstElementChild.setAttribute('aria-describedby', 'over-detail'); $('log').setAttribute('aria-label', say('optLog')); renderer.domElement.setAttribute('aria-hidden', 'true');
@@ -627,7 +646,7 @@ function mirror(name, cells, at, press) {
 function _aimed() { $('mirror').children[_spot]?.focus({ preventScroll: true }); }
 
 // Options, from the title, the pause screen and the end.
-let _optionsFrom = 'title';
+let _optionsFrom = 'title', _optionsBy = null;
 function _setting(name, choices, at, act) {
   const row = document.createElement('div'), label = document.createElement('span'); row.className = 'row'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', name); label.textContent = name; row.append(label);
   choices.forEach((text, n) => { const b = document.createElement('button'); b.textContent = text; b.onclick = () => { act(n); mark(n); }; row.append(b); });
@@ -635,7 +654,7 @@ function _setting(name, choices, at, act) {
 }
 const _comfortable = (key, value) => { comfort[key] = value; saved.set('comfort', comfort); };
 function openOptions() {
-  _optionsFrom = state; $('settings').replaceChildren(); $('log').hidden = $('log-says').hidden = true; const langs = Object.keys(SHARED_WORDS);
+  _optionsFrom = state; _optionsBy = document.activeElement; $('settings').replaceChildren(); $('log').hidden = $('log-says').hidden = true; const langs = Object.keys(SHARED_WORDS);
   const names = _setting(say('optLanguage'), [say('auto'), ...langs.map(l => SHARED_WORDS[l].language)], langs.indexOf(saved.get('lang', null)) + 1, n => { if (n) saved.set('lang', langs[n - 1]); else saved.remove('lang'); location.reload(); }); langs.forEach((l, i) => { names.querySelectorAll('button')[i + 1].lang = tagOf(l); });
   _setting(say('optMotion'), [say('motionAuto'), say('motionLess'), say('motionFull')], ['auto', 'less', 'full'].indexOf(comfort.motion), n => _comfortable('motion', ['auto', 'less', 'full'][n]));
   if (PALETTE.mode === 'dark') _setting(say('optGlow'), [say('on'), say('off')], comfort.glow ? 0 : 1, n => _comfortable('glow', n === 0));
@@ -644,9 +663,24 @@ function openOptions() {
   _setting(say('optLog'), [say('showLog'), say('saveLog')], -1, n => { const text = _report(); if (!n) { $('log').hidden = $('log-says').hidden = false; $('log').value = text; $('log').focus(); return; } const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = `${NAME}-log.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
   show('options');
 }
-function closeOptions() { show(_optionsFrom); }
+function closeOptions() { show(_optionsFrom); if (_optionsBy?.isConnected) _optionsBy.focus(); }
 $('options').addEventListener('keydown', event => { const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key]; if (!by || event.target.id === 'log') return; const all = [...$('settings').querySelectorAll('button')], i = all.indexOf(document.activeElement); all[(i + by + all.length) % all.length].focus(); });
-for (const [id, act] of [['begin', () => startRound()], ['resume', () => startRound()], ['again', () => startRound()], ['go-on', () => show('playing')], ['leave', () => history.back()], ['to-options', () => openOptions()], ['to-options-too', () => openOptions()]]) if ($(id)) $(id).onclick = act;
+for (const [id, act] of [['begin', () => startRound()], ['resume', () => startRound()], ['again', () => startRound()], ['go-on', () => show('playing')], ['leave', () => history.back()], ['to-options', () => openOptions()], ['to-options-too', () => openOptions()], ['to-options-end', () => openOptions()]]) if ($(id)) $(id).onclick = act;
+
+// The screens with a gamepad: the stick or the cross moves the focus, A presses, B goes back. With nothing chosen, A
+// does what Space does, or goes on from a pause. Start and the buttons in PAD do what they do for keys.
+function _menu(key) {
+  const items = [...document.querySelectorAll('.screen.show :is(button, select, input, textarea, a[href])')].filter(e => !e.disabled && e.getClientRects().length), at = items.indexOf(document.activeElement);
+  document.body.classList.add('by-pad');
+  if (key === 'back') { if (state === 'options') closeOptions(); else if (state === 'help') show(_helpFrom); else if (state === 'paused') show('playing'); else if (state === 'title' && history.length > 1) history.back(); return; }
+  if (key.startsWith('Arrow') && items.length) return items[toward(items.map(e => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }), at, key)].focus();
+  if (key === 'press' && at >= 0) return items[at].click();
+  if (key === 'press' && state === 'paused' && $('go-on')) return $('go-on').click();
+  _pressed.add(key === 'press' ? 'Space' : key);
+}
+for (const type of ['keydown', 'pointerdown']) addEventListener(type, () => document.body.classList.remove('by-pad'), true);
+// A screen taller than the window scrolls with the wheel too, wherever the pointer is.
+addEventListener('wheel', event => { const open = document.querySelector('.screen.show'); if (open && !open.contains(event.target)) open.scrollBy(0, event.deltaY); }, { passive: true });
 
 // When something breaks the player is told, once, and the game goes on if it can.
 const _before = saved.get('log', []), _faults = new Set();
@@ -1020,7 +1054,9 @@ function hear() { if (answer && !scenes.length && performance.now() >= answer.at
 // Choices on the title screen, remembered for next time.
 const opt = { who: 0, kind: 0, level: 1, target: 1, ...saved.get('options', {}) }, tally = saved.get('tally', {}); let fresh = false;
 function goodRow(id, names, at, act) { while ($(id).children.length < names.length) $(id).append(document.createElement('button')); names.forEach((name, n) => { const b = $(id).children[n]; b.textContent = name; b.classList.toggle('on', n === at); b.setAttribute('aria-pressed', n === at); b.onclick = () => act(n); }); }
-function choose(key, value) { opt[key] = value; saved.set('options', opt); fresh = true; reset(); sound(420 + value * 90, 0.07, 'triangle', 480 + value * 90, 0.12); }
+function choose(key, value) { opt[key] = value; saved.set('options', opt); fresh = true; reset(); urge(chosen(key)); sound(420 + value * 90, 0.07, 'triangle', 480 + value * 90, 0.12); }
+// What a choice on the title is and means, for a screen reader: the buttons don't say it when a key was used.
+const chosen = key => sentences([$({ who: 'who', kind: 'kinds', level: 'levels', target: 'targets' }[key]).querySelector('.on').textContent, key === 'target' ? '' : $(key === 'kind' ? 'kind-says' : 'tally').textContent], LANG);
 const tallyKey = () => `${opt.kind}-${opt.who}-${opt.level}`;
 function showChoices(waitingGame) {
   goodRow('who', ['duel', 'pairs', 'shared'].map(k => say(k)), opt.who, n => choose('who', n)); goodRow('kinds', KINDS.map(k => say(k)), opt.kind, n => choose('kind', n)); goodRow('levels', LEVELS.map(k => say(k)), opt.level, n => choose('level', n)); goodRow('targets', TARGETS.map(n => say('target', { n })), opt.target, n => choose('target', n));
@@ -1092,7 +1128,7 @@ function build() {
   $('hint').onclick = askHint; $('draw').onclick = () => { wantDraw = true; };
   $('yield').onclick = resign;
 }
-function resized() { fitCamera(27.5, 17.6, { tilt: 1.02, target: [0, 0, 0.5], margin: 0.9 }); fitPixels(); shadows(true); }
+function resized() { fitCamera(27.5, 17.6, { tilt: 1.02, target: [0, 0, 0.5], margin: Math.min(0.9, 1 - 62 / innerHeight) }); fitPixels(); shadows(true); }
 
 // ---- Where every tile belongs --------------------------------------------------------------------
 // Tiles glide to their places by themselves, so nothing else has to move them.
@@ -1146,9 +1182,10 @@ function showRound() {
   const { winner, points, out, pair } = g.done; $('round').hidden = false; arrange();
   $('round-title').textContent = out === null ? say('blocked') : say(out === 0 && !g.two ? 'youOut' : 'out', { who: nameOf(out) });
   $('round-points').textContent = winner === null ? say('tie') : g.two || (winner && g.players === 2) ? say('roundPoints', { who: sideName(winner), n: points }) : say(winner ? 'theyScore' : g.players === 4 ? 'weScore' : 'youScore', { n: points });
-  tell(sentences([$('round-title').textContent, $('round-points').textContent], LANG)); $('round-held').textContent = say('holding', { a: sideName(0), x: pair[0], b: sideName(1), y: pair[1] }); fill($('round-next'), champion(g) === null ? 'nextRound' : 'seeResult', { n: g.round + 1 });
+  $('round-held').textContent = say('holding', { a: sideName(0), x: pair[0], b: sideName(1), y: pair[1] }); fill($('round-next'), champion(g) === null ? 'nextRound' : 'seeResult', { n: g.round + 1 }); tell(result());
   if (winner === 0) sound(523, 0.3, 'triangle', 784, 0.13); else sound(262, 0.3, 'triangle', 220, 0.13);
 }
+const result = () => sentences(['round-title', 'round-points', 'round-held', 'round-next'].map(id => $(id).textContent), LANG);
 function goOn() {
   $('round').hidden = true; const best = champion(g);
   if (best !== null) return finish(!!g.two || best === 0, g.two ? say('wins', { who: nameOf(best).toLocaleUpperCase(LANG) }) : say(best ? 'defeat' : 'victory'), say('final', { x: Math.max(...g.scores), y: Math.min(...g.scores), rounds: say('rounds', { n: g.round }) }));
@@ -1162,6 +1199,7 @@ function readOut(need) {
   if (veil || !mine() || g.done) return mirror(say('handName'), [], 0, () => {}); const hand = handOf(g.turn);
   mirror(say('handName'), hand.map(t => { const n = armsOf(t).length; return listed([called(t), say(need === 'draw' || !n ? 'fitsNot' : n === 1 ? 'fitsOne' : 'fitsMany', { n })], LANG); }), at, i => { if (scenes.length || state !== 'playing' || !mine() || veil) return; if (duty(g) === 'draw') return commit('draw'); if (i !== at) { at = i; end = null; } play(); if (end !== null && !scenes.length) urge(say('whichEnd', { n: end + 1, on: armOpen(end) })); });
 }
+const handOver = () => spoken('veil', { who: nameOf(g.turn) });
 const armOpen = n => { const m = armsOf(handOf(g.turn)[at])[n]; return m && g.line ? g.line.arms[m.arm].open : ''; };
 const resting = () => state === 'playing' && !moving && !scenes.length;
 const think = (effort, done) => ask({ view: viewOf(g, g.turn), seed: 1 + Math.floor(random() * 1e9), ...effort }, done);
@@ -1178,12 +1216,12 @@ function play() {
 function pointedEnd() { const p = pickPlane(-0.3); let best = -1, far = 1.6; if (p) ghosts.forEach((m, i) => { const d = m.visible ? Math.hypot(m.position.x - p.x, m.position.z - p.z) : 9; if (d < far) { far = d; best = i; } }); return best; }
 function pointedTile(hand) { let o = pick(hand.map(t => tiles[t]))?.object; while (o && o.userData.t === undefined) o = o.parent; return o ? hand.indexOf(o.userData.t) : -1; }
 function update(dt) {
-  runScenes(dt); if (state !== 'playing') return; hear(); if (scenes.length || state !== 'playing') return;
+  runScenes(dt); if (state !== 'playing') return; if (wasPressed('info')) urge(g.done && !$('round').hidden ? result() : veil ? handOver() : standing()); hear(); if (scenes.length || state !== 'playing') return;
   const go = wasPressed('action'), click = wasClicked(0), moved = pointerMoved(); if (g.done) { if (go || click) goOn(); return; }
   if (veil) { if (go || click) { veil = false; arrange(); sound(440, 0.06, 'triangle', 520, 0.1); } return; }
   const need = duty(g); if (!mine()) { if (need !== 'play') commit(need); else if (!waiting && !answer) think(EFFORT[g.level], r => commit(r.move)); return; }
-  if (need === 'pass') return commit('pass'); if (need === 'draw') { if (go || click || wantDraw || wasPressed('draw')) commit('draw'); return; }
-  if (wasPressed('info')) return urge(standing()); if (wasPressed('hint')) return askHint(); if (wasPressed('cancel') || wasClicked(2)) { end = null; return arrange(); }
+  if (need === 'pass') return commit('pass'); if (need === 'draw') { if (wasPressed('hint')) urge(say('tipDrawSaid')); if (go || click || wantDraw || wasPressed('draw')) commit('draw'); return; }
+  if (wasPressed('hint')) return askHint(); if (wasPressed('cancel') || wasClicked(2)) { end = null; return arrange(); }
   const hand = handOf(g.turn), list = armsOf(hand[at]), side = (wasPressed('right') || wasPressed('down') ? 1 : 0) - (wasPressed('left') || wasPressed('up') ? 1 : 0);
   if (side) { if (end !== null) { end = (end + side + list.length) % list.length; urge(say('whichEnd', { n: end + 1, on: armOpen(end) })); } else at = (at + side + hand.length) % hand.length; sound(300, 0.025, 'triangle', 330, 0.06); return arrange(); }
   if (moved || click) {
@@ -1205,6 +1243,7 @@ function draw(dt) {
   $('scores').textContent = say('score', { a: sideName(0), x: g.scores[0], b: sideName(1), y: g.scores[1], n: g.target });
   const count = g.kind === 'fives' && g.line ? say('endsAdd', { n: core.ends(g.line) }) : g.kind !== 'block' && g.players === 2 ? say('stock', { n: g.stock.length }) : ''; $('count').textContent = count; $('count').hidden = !count;
   $('foe').textContent = `${say(g.kind)}${g.two ? '' : ` · ${say(LEVELS[g.level])}`}`; $('draw').hidden = !(idle && need === 'draw'); $('hint').disabled = !(idle && need === 'play');
+  if (playing && veil && !g.done && !scenes.length) { const now = `veil ${g.list.length} ${g.round}`; if (now !== heldBack) { heldBack = now; tell(handOver()); } }
   if (playing && !g.done && !scenes.length && !veil && mine() && need !== 'pass') { const now = [g.list.length, g.round].join('|'); if (now !== heldBack) { heldBack = now; tell(say(need === 'draw' ? 'tipDrawSaid' : 'yourTurn')); } }
   readOut(need); if (veil && playing) fill($('tip'), 'veil', { who: nameOf(g.turn) }); else if (idle && need !== 'pass') fill($('tip'), need === 'draw' ? 'tipDraw' : g.must !== null ? 'tipMust' : end !== null ? 'tipArm' : g.line ? 'tipPlay' : 'tipLead'); else $('tip').textContent = '';
 }
@@ -1256,7 +1295,9 @@ function _frame(dt) {
 
   if (wasPressed('mute')) { _muted = !_muted; saved.set('muted', _muted); }
   if (state === 'help') {
-    if (_pressed.size || wasClicked(0)) show(_helpFrom);
+    const way = (_pressed.has('ArrowDown') ? 1 : 0) - (_pressed.has('ArrowUp') ? 1 : 0);
+    if (way && $('help').scrollHeight > $('help').clientHeight + 1) $('help').scrollBy(0, way * 100);       // more than fits: these keys read on
+    else if (_pressed.size || wasClicked(0)) show(_helpFrom);
   } else if (state === 'options') {
     if (wasPressed('pause') || wasPressed('options')) closeOptions();
   } else if (wasPressed('options') && state !== 'playing') {
