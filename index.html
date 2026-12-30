@@ -1,0 +1,1280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dominoes</title>
+<meta name="description" content="Draw, Block and All Fives, alone, in pairs or for two">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
+  canvas { display: block; }
+  #hud { position: fixed; inset: 16px 20px auto 20px; display: flex; justify-content: space-between; font-size: 20px; pointer-events: none; }
+  .screen { position: fixed; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; background: color-mix(in srgb, var(--background) 45%, transparent); }
+  .screen.show { display: grid; }
+  .screen > div { padding: 28px 44px; border-radius: 14px; background: color-mix(in srgb, var(--background) 88%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); }
+  .screen button, .screen [data-click] { pointer-events: auto; }
+  .screen h1 { margin: 0 0 16px; font-size: 64px; letter-spacing: 4px; color: var(--accent); }
+  .screen p { margin: 8px 0; font-size: 18px; }
+  .key { color: var(--accent); }
+  .dim { color: color-mix(in srgb, var(--foreground) 55%, var(--background)); }
+  #score, #hud > .dim { display: none; }
+  #hud { align-items: center; justify-content: flex-start; gap: 12px; font-size: 18px; } #foe { margin-left: auto; }
+  #hud > span, #tip { padding: 5px 12px; border-radius: 8px; background: color-mix(in srgb, var(--background) 86%, transparent); }
+  #turn { font-weight: 700; } #turn::before { content: ''; display: inline-block; width: 13px; height: 13px; margin-right: 9px; border-radius: 50%; border: 1px solid var(--foreground); background: var(--side); } #turn[data-side=""]::before { display: none; }
+  #hud, #panel, #herald { visibility: hidden; } .playing #hud, .playing #panel, .playing #herald { visibility: visible; }
+  #panel { position: fixed; inset: auto 20px 14px 20px; display: flex; align-items: center; gap: 10px; font-size: 16px; pointer-events: none; } #tip { margin-right: auto; } #tip:empty { visibility: hidden; } #panel button { pointer-events: auto; }
+  #herald { position: fixed; left: 50%; top: 70px; transform: translate(-50%, -12px); padding: 9px 26px; border-radius: 10px; font-size: 24px; font-weight: 700; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; background: color-mix(in srgb, var(--background) 92%, transparent); border: 2px solid var(--accent); } #herald.show { opacity: 1; transform: translate(-50%, 0); }
+  button { font: inherit; font-size: 17px; padding: 9px 16px; border-radius: 10px; cursor: pointer; color: var(--foreground); background: color-mix(in srgb, var(--foreground) 10%, var(--background)); border: 1px solid color-mix(in srgb, var(--foreground) 30%, transparent); } button:disabled { opacity: .45; cursor: default; } button b { color: var(--accent); }
+  .row { display: flex; gap: 10px; justify-content: center; margin: 13px 0; } .row .on { border-color: var(--accent); outline: 2px solid var(--accent); }
+  [hidden] { display: none !important; }
+  #round { position: fixed; left: 50%; top: 44%; transform: translate(-50%, -50%); padding: 16px 38px; text-align: center; border-radius: 14px; background: color-mix(in srgb, var(--background) 93%, transparent); border: 2px solid var(--accent); } #round h2 { margin: 0; font-size: 30px; } #round p { margin: 8px 0; font-size: 19px; }
+  #title h1 { margin-bottom: 6px; } #title p { margin: 5px 0; } #title .row { margin: 9px 0; }
+  .rule { max-width: 720px; margin-inline: auto !important; }
+  #help table { margin: 12px auto; border-spacing: 20px 6px; font-size: 18px; text-align: left; }
+</style>
+<!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
+     three.min.js beside the games, since a page opened from a file can load a
+     script next to it but not a module. -->
+<script src="../three.min.js"></script>
+</head>
+<body>
+<div id="hud"><span id="turn"></span><span id="scores"></span><span id="count"></span><span id="foe"></span><span id="score">0</span><span class="dim"><span data-say="best"></span> <span id="best">—</span></span></div>
+
+<div id="herald" aria-hidden="true"></div>
+<div id="round" hidden><h2 id="round-title"></h2><p id="round-points"></p><p id="round-held" class="dim"></p><p id="round-next"></p></div>
+<div id="panel"><span id="tip"></span><button id="draw" data-say="drawButton"></button><button id="hint" data-say="hint"></button></div>
+
+<div id="title" class="screen show"><div>
+  <h1 data-say="title"></h1>
+  <p data-say="goal"></p>
+  <div class="row" id="who"></div>
+  <div class="row" id="kinds"></div>
+  <p id="kind-says" class="dim"></p>
+  <div class="row" id="levels"></div>
+  <div class="row" id="targets"></div>
+  <p id="tally" class="dim"></p>
+  <button id="begin" class="plain" data-say="begin"></button>
+  <button id="resume" class="plain" data-say="resume" hidden></button>
+  <p class="dim"><span data-say="keysTitle"></span> <button id="to-options" class="plain" data-say="optionsKey"></button></p>
+</div></div>
+
+<div id="paused" class="screen"><div>
+  <h1 data-say="paused"></h1>
+  <p><button id="go-on" class="plain" data-say="resumeKey"></button></p>
+  <p><button id="yield" class="plain" data-say="giveUp"></button></p>
+  <p><button id="to-options-too" class="plain" data-say="optionsKey"></button></p>
+  <p class="leave"><button id="leave" class="plain" data-say="leave"></button></p>
+</div></div>
+
+<div id="over" class="screen"><div>
+  <h1 id="over-title"></h1>
+  <p id="over-detail"></p>
+  <p id="over-best" class="key"></p>
+  <button id="again" class="plain" data-say="again"></button>
+</div></div>
+
+<div id="help" class="screen"><div>
+  <h1 data-say="controls"></h1>
+  <table>
+    <tr><td class="key" data-say="arrows"></td><td data-say="kMove"></td></tr>
+    <tr><td class="key" data-say="space"></td><td data-say="kPlay"></td></tr>
+    <tr><td class="key" data-say="mouse"></td><td data-say="kMouse"></td></tr>
+    <tr><td class="key">C</td><td data-say="kDraw"></td></tr>
+    <tr><td class="key">H</td><td data-say="kHint"></td></tr>
+    <tr><td class="key">X</td><td data-say="kBack"></td></tr>
+    <tr><td class="key">Esc / P</td><td data-say="kPause"></td></tr>
+    <tr><td class="key">M</td><td data-say="kMute"></td></tr>
+    <tr><td class="key">I</td><td data-say="kInfo"></td></tr>
+    <tr><td class="key">O</td><td data-say="kOptions"></td></tr>
+  </table>
+  <p class="rule" data-say="rule1"></p>
+  <p class="rule" data-say="rule2"></p>
+  <p class="dim" data-say="close"></p>
+</div></div>
+
+<script type="module">
+
+// =============================================================================
+// SETTINGS — change these.
+// NAME namespaces saved data. PALETTE is the desktop's theme, which Game Vibes hands the game
+// as it opens; the colours written here only stand in without one, so leave them and take
+// every colour in the game from PALETTE.
+// =============================================================================
+const NAME = 'dominoes';
+const PALETTE = themed({
+  mode: 'dark',
+  background: '#1a1b26', foreground: '#a9b1d6', accent: '#7aa2f7', muted: '#414868',
+  red: '#f7768e', green: '#9ece6a', yellow: '#e0af68', blue: '#7aa2f7', magenta: '#ad8ee6', cyan: '#449dab', orange: '#eb927b',
+});
+const BEST_IS = 'higher';                 // 'lower' for times and move counts: then only a won round can set it
+const formatScore = value => Math.floor(value).toLocaleString(LANG);
+const KEY_REPEAT = true;                  // true: a held move key repeats, for cursors on boards and cards
+
+const ACTIONS = {
+  left: ['ArrowLeft', 'a'], right: ['ArrowRight', 'd'], up: ['ArrowUp', 'w'], down: ['ArrowDown', 's'],
+  action: ['Space', 'Enter'], pause: ['Escape', 'p'], leave: ['q'], mute: ['m'], help: ['/', '?'], options: ['o'],
+  hint: ['h'], info: ['i'], draw: ['c'], cancel: ['x', 'Backspace'],
+};
+const PAD = { 1: 'x', 2: 'h', 3: 'c', 8: '?' };      // what a gamepad's other buttons press
+
+// ---- Kit: what every game shares and can be tested without a page ----------------------------------
+// Languages. words: { en: { key: 'text with {gaps}' or { one, other } }, ... }. English has every key; a
+// language that lacks one falls back to it. wanted: the languages the player prefers, best first.
+function pickLanguage(words, wanted) {
+  for (const tag of wanted) {
+    const short = tag.toLowerCase().split('-')[0];
+    if (words[short]) return short;
+  }
+  return 'en';
+}
+function speaker(words, lang) {
+  const plural = new Intl.PluralRules(lang), number = new Intl.NumberFormat(lang);
+  return (key, gaps = {}) => {
+    const entry = words[lang][key] ?? words.en[key] ?? key, text = typeof entry === 'string' ? entry : entry[plural.select(gaps.n)] ?? entry.other;
+    return text.replace(/\{(\w+)\}/g, (gap, name) => typeof gaps[name] === 'number' ? number.format(gaps[name]) : gaps[name] ?? gap);
+  };
+}
+
+// Colours are '#rrggbb'. contrast: 1 for the same, 21 for black on white. readable: the colour itself, or as
+// near to it as can be read on the ground it stands on. blend: k of the way from a to b.
+const parts = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const light = hex => parts(hex).map(v => v > 10 ? ((v / 255 + 0.055) / 1.055) ** 2.4 : v / 255 / 12.92).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a, b) => { const [low, high] = [light(a), light(b)].sort((x, y) => x - y); return (high + 0.05) / (low + 0.05); };
+const blend = (a, b, k) => '#' + parts(a).map((v, i) => Math.round(v + (parts(b)[i] - v) * k).toString(16).padStart(2, '0')).join('');
+function readable(color, ground, least) {
+  const [goal] = ['#000000', '#ffffff'].sort((a, b) => contrast(b, ground) - contrast(a, ground));
+  let k = 0;
+  while (contrast(blend(color, goal, k), ground) < least) k += 0.05;
+  return blend(color, goal, k);
+}
+
+// A log of what happened, kept short. It stays on this computer, and leaves out where files are.
+function logbook(clock, size) {
+  const lines = [], plain = text => text.replace(/(\w+:\/)?\/[^\s"'()]*\/([^\s"'()/#?]*)([#?][^\s"'():]*)?/g, '$2');
+  return {
+    add(level, event, data) { lines.push(`${(clock() / 1000).toFixed(1)} ${level} ${event}${data === undefined ? '' : ` ${plain(JSON.stringify(data))}`}`); if (lines.length > size) lines.shift(); },
+    lines: () => [...lines],
+  };
+}
+
+// Draws a little coarser while the computer can't keep up, and tries finer again now and then, less often
+// each time that fails. Give it the length of every frame; it answers with the share of full sharpness.
+function pacer() {
+  let share = 1, time = 0, frames = 0, late = 0, good = 0, patience = 4;
+  return dt => {
+    time += dt; frames++; if (dt > 0.022) late++;
+    if (time < 2) return share;
+    if (late * 2 > frames) { share = Math.max(0.55, share - 0.15); good = 0; patience *= 2; }
+    else if (++good === patience) { share = Math.min(1, share + 0.15); good = 0; }
+    time = frames = late = 0;
+    return share;
+  };
+}
+
+// Gathers lines for a screen reader and hands them over together, so that none cuts off the one before.
+function caller(wait) {
+  let lines = [], since = 0, last;
+  return {
+    say(text) { if (text && lines.at(-1) !== text) lines.push(text); },
+    next(dt) {
+      since += dt;
+      if (!lines.length || since < wait) return null;
+      const text = lines.map(line => /[.!?:]$/.test(line) ? line : `${line}.`).join(' ');
+      lines = []; since = 0;
+      return last = text === last ? `${text}\u00a0` : text;      // the same words twice would not be read again
+    },
+  };
+}
+
+// The keys that a gamepad's buttons and stick stand for. map: button number to key.
+function padKeys(pads, map) {
+  const keys = new Set();
+  for (const pad of pads) {
+    if (!pad) continue;
+    pad.buttons.forEach((button, i) => { if (button.pressed && map[i]) keys.add(map[i]); });
+    const [x, y] = pad.axes;
+    if (x < -0.5) keys.add('ArrowLeft');
+    if (x > 0.5) keys.add('ArrowRight');
+    if (y < -0.5) keys.add('ArrowUp');
+    if (y > 0.5) keys.add('ArrowDown');
+  }
+  return keys;
+}
+// Every word the game shows, by language.
+const WORDS = {
+  en: {
+    title: 'DOMINOES', goal: 'Match the ends, empty your hand, and catch the pips the others still hold.', 
+    duel: '1 One against one', pairs: '2 In pairs', shared: '3 Two people here', draw: 'Draw', block: 'Block', fives: 'All Fives', gentle: 'Gentle', even: 'Even', hard: 'Hard', target: 'To {n}',
+    drawSays: "Can't play? Draw until you can.", blockSays: "Can't play? You pass.", fivesSays: 'Score whenever the open ends add up to a multiple of five.',
+    tally: 'Against this level: won {won}, lost {lost}', gentleSays: 'Thinks little, and slips often', evenSays: 'Plays a sound game', hardSays: 'Works out what everyone is likely to hold', sharedSays: 'Take turns at the same screen. Hands stay hidden in between',
+    resume: '{Space} continues your saved match · {N} starts a new one as chosen above', keysTitle: '{← →} level · {G} game · {T} points to win · {?} controls and rules',
+    you: 'You', computer: 'Computer', partner: 'Partner', left: 'Left', right: 'Right', one: 'Player 1', two: 'Player 2', us: 'Your side', them: 'Their side',
+    yourTurn: 'Your turn', turnOf: "{who}'s turn", thinks: '{who} is thinking', score: '{a} {x} · {b} {y} · to {n}', endsAdd: 'Ends add up to {n}', stock: { one: '1 tile to draw', other: '{n} tiles to draw' },
+    tipPlay: '{← →} choose · {Space} play', tipArm: '{← →} which end · {Space} play · {X} back', tipDraw: 'Nothing fits: {Space} draws a tile', tipLead: 'Lead with any tile', tipMust: 'The highest double opens the first round',
+    draws: '{who} draws', passes: '{who} passes', youPass: 'Nothing fits: you pass', plus: '{who} +{n}', noFit: "That tile doesn't fit either end",
+    veil: "{who}'s turn: press {Space} when only you can see the screen", out: '{who} went out', blocked: 'Nobody can play', youOut: 'You went out', roundPoints: { one: '{who} scores 1 point', other: '{who} scores {n} points' }, youScore: { one: 'You score 1 point', other: 'You score {n} points' }, weScore: { one: 'Your side scores 1 point', other: 'Your side scores {n} points' }, theyScore: { one: 'Their side scores 1 point', other: 'Their side scores {n} points' }, tie: 'Both sides hold the same: nobody scores', holding: '{a} held {x}, {b} held {y}', nextRound: 'Press {Space} for round {n}', seeResult: 'Press {Space} to finish',
+    victory: 'VICTORY', defeat: 'DEFEAT', wins: '{who} WINS', final: '{x} to {y}, in {rounds}', rounds: { one: '1 round', other: '{n} rounds' }, resigned: 'YOU RESIGNED', gaveUp: '{who} gave up',
+    giveUp: 'Press {G} to give up this match', hint: 'Hint {H}', drawButton: 'Draw {C}',
+    kMove: 'Choose a tile, or which end', kPlay: 'Play it', kMouse: 'Click a tile, then an end', kDraw: 'Draw a tile, when nothing fits', kHint: 'Suggest a tile', kBack: 'Choose another tile', 
+    rule1: 'Go out first and you score every pip left in the other hands. If nobody can play, the lighter side scores the difference.', rule2: 'In All Fives the first double is the spinner: tiles can leave all four of its sides. Doubles at an end count both halves.', 
+    played: '{who} plays {tile}', youPlayed: 'You play {tile}', endsAre: 'Open ends: {list}', digit: '{n}', noTiles: 'No tile on the table', holds: 'Tiles held: {list}', handName: 'Your hand', fitsNot: 'does not fit', fitsOne: 'fits', fitsMany: 'fits {n} ends', whichEnd: 'End {n}, on {on}', tipDrawSaid: 'Your turn. Nothing fits: draw a tile',
+  },
+  pt: {
+    title: 'DOMINÓ', goal: 'Combine as pontas, esvazie a mão e ganhe os pontos que os outros ainda seguram.',
+    duel: '1 Um contra um', pairs: '2 Em duplas', shared: '3 Duas pessoas aqui', draw: 'Compra', block: 'Bloqueio', fives: 'Cincos', gentle: 'Suave', even: 'Médio', hard: 'Difícil', target: 'Até {n}',
+    drawSays: 'Não pode jogar? Compre até poder.', blockSays: 'Não pode jogar? Você passa.', fivesSays: 'Pontue sempre que as pontas abertas somarem um múltiplo de cinco.',
+    tally: 'Neste nível: {won} vitórias, {lost} derrotas', gentleSays: 'Pensa pouco e erra bastante', evenSays: 'Joga com firmeza', hardSays: 'Deduz o que cada um provavelmente tem', sharedSays: 'Joguem por turnos na mesma tela. As mãos ficam escondidas entre um e outro',
+    resume: '{Space} continua a partida salva · {N} começa uma nova, como escolhido acima', keysTitle: '{← →} nível · {G} jogo · {T} pontos para vencer · {?} controles e regras',
+    you: 'Você', computer: 'Computador', partner: 'Parceiro', left: 'Esquerda', right: 'Direita', one: 'Jogador 1', two: 'Jogador 2', us: 'Sua dupla', them: 'A outra dupla',
+    yourTurn: 'Sua vez', turnOf: 'Vez de {who}', thinks: '{who}: pensando', score: '{a} {x} · {b} {y} · até {n}', endsAdd: 'As pontas somam {n}', stock: { one: '1 pedra para comprar', other: '{n} pedras para comprar' },
+    tipPlay: '{← →} escolher · {Space} jogar', tipArm: '{← →} qual ponta · {Space} jogar · {X} voltar', tipDraw: 'Nada encaixa: {Space} compra uma pedra', tipLead: 'Comece com qualquer pedra', tipMust: 'A maior dupla abre a primeira rodada',
+    draws: '{who} compra', passes: '{who} passa', youPass: 'Nada encaixa: você passa', plus: '{who} +{n}', noFit: 'Essa pedra não encaixa em nenhuma ponta',
+    veil: 'Vez de {who}: pressione {Space} quando só você puder ver a tela', out: '{who} bateu', blocked: 'Ninguém pode jogar', youOut: 'Você bateu', roundPoints: { one: '{who}: 1 ponto', other: '{who}: {n} pontos' }, youScore: { one: 'Você faz 1 ponto', other: 'Você faz {n} pontos' }, weScore: { one: 'Sua dupla faz 1 ponto', other: 'Sua dupla faz {n} pontos' }, theyScore: { one: 'A outra dupla faz 1 ponto', other: 'A outra dupla faz {n} pontos' }, tie: 'Os dois lados têm o mesmo: ninguém pontua', holding: 'Na mão: {a} {x}, {b} {y}', nextRound: 'Pressione {Space} para a rodada {n}', seeResult: 'Pressione {Space} para terminar',
+    victory: 'VITÓRIA', defeat: 'DERROTA', wins: 'VITÓRIA DE {who}', final: '{x} a {y}, em {rounds}', rounds: { one: '1 rodada', other: '{n} rodadas' }, resigned: 'VOCÊ DESISTIU', gaveUp: '{who} desistiu',
+    giveUp: 'Pressione {G} para desistir desta partida', hint: 'Dica {H}', drawButton: 'Comprar {C}',
+    kMove: 'Escolher uma pedra, ou a ponta', kPlay: 'Jogar a pedra', kMouse: 'Clique numa pedra, depois numa ponta', kDraw: 'Comprar uma pedra, quando nada encaixa', kHint: 'Sugerir uma pedra', kBack: 'Escolher outra pedra',
+    rule1: 'Bata primeiro e ganhe todos os pontos que sobrarem nas outras mãos. Se ninguém puder jogar, o lado mais leve ganha a diferença.', rule2: 'Em Cincos, a primeira dupla é especial: pode receber pedras nos quatro lados. Uma dupla na ponta conta as duas metades.',
+    played: '{who} joga {tile}', youPlayed: 'Você joga {tile}', endsAre: 'Pontas abertas: {list}', digit: '{n}', noTiles: 'Nenhuma pedra na mesa', holds: 'Pedras na mão: {list}', handName: 'Sua mão', fitsNot: 'não encaixa', fitsOne: 'encaixa', fitsMany: 'encaixa em {n} pontas', whichEnd: 'Ponta {n}, no {on}', tipDrawSaid: 'Sua vez. Nada encaixa: compre uma pedra',
+  },
+  es: {
+    title: 'DOMINÓ', goal: 'Empareja los extremos, vacía tu mano y gana los puntos que aún tengan los demás.',
+    duel: '1 Uno contra uno', pairs: '2 Por parejas', shared: '3 Dos personas aquí', draw: 'Robar', block: 'Bloqueo', fives: 'Cincos', gentle: 'Fácil', even: 'Medio', hard: 'Difícil', target: 'A {n}',
+    drawSays: '¿No puedes jugar? Roba hasta poder.', blockSays: '¿No puedes jugar? Pasas.', fivesSays: 'Puntúas cuando los extremos abiertos suman un múltiplo de cinco.',
+    tally: 'En este nivel: {won} ganadas, {lost} perdidas', gentleSays: 'Piensa poco y se equivoca a menudo', evenSays: 'Juega con cabeza', hardSays: 'Deduce lo que probablemente tiene cada uno', sharedSays: 'Jugad por turnos en la misma pantalla. Las manos quedan ocultas entre medias',
+    resume: '{Space} continúa la partida guardada · {N} empieza otra como se ha elegido arriba', keysTitle: '{← →} nivel · {G} juego · {T} puntos para ganar · {?} controles y reglas',
+    you: 'Tú', computer: 'Ordenador', partner: 'Pareja', left: 'Izquierda', right: 'Derecha', one: 'Jugador 1', two: 'Jugador 2', us: 'Tu pareja y tú', them: 'La otra pareja',
+    yourTurn: 'Tu turno', turnOf: 'Turno de {who}', thinks: '{who}: pensando', score: '{a} {x} · {b} {y} · a {n}', endsAdd: 'Los extremos suman {n}', stock: { one: '1 ficha para robar', other: '{n} fichas para robar' },
+    tipPlay: '{← →} elegir · {Space} jugar', tipArm: '{← →} qué extremo · {Space} jugar · {X} volver', tipDraw: 'Nada encaja: {Space} roba una ficha', tipLead: 'Empieza con cualquier ficha', tipMust: 'El doble más alto abre la primera ronda',
+    draws: '{who} roba', passes: '{who} pasa', youPass: 'Nada encaja: pasas', plus: '{who} +{n}', noFit: 'Esa ficha no encaja en ningún extremo',
+    veil: 'Turno de {who}: pulsa {Space} cuando solo tú veas la pantalla', out: '{who} se ha quedado sin fichas', blocked: 'Nadie puede jugar', youOut: 'Te has quedado sin fichas', roundPoints: { one: '{who}: 1 punto', other: '{who}: {n} puntos' }, youScore: { one: 'Ganas 1 punto', other: 'Ganas {n} puntos' }, weScore: { one: 'Tu pareja y tú ganáis 1 punto', other: 'Tu pareja y tú ganáis {n} puntos' }, theyScore: { one: 'La otra pareja gana 1 punto', other: 'La otra pareja gana {n} puntos' }, tie: 'Los dos lados tienen lo mismo: nadie puntúa', holding: 'En la mano: {a} {x}, {b} {y}', nextRound: 'Pulsa {Space} para la ronda {n}', seeResult: 'Pulsa {Space} para terminar',
+    victory: 'VICTORIA', defeat: 'DERROTA', wins: 'GANA {who}', final: '{x} a {y}, en {rounds}', rounds: { one: '1 ronda', other: '{n} rondas' }, resigned: 'TE HAS RENDIDO', gaveUp: '{who} se ha rendido',
+    giveUp: 'Pulsa {G} para rendirte', hint: 'Pista {H}', drawButton: 'Robar {C}',
+    kMove: 'Elegir una ficha, o el extremo', kPlay: 'Jugar la ficha', kMouse: 'Pulsa una ficha y luego un extremo', kDraw: 'Robar una ficha, si nada encaja', kHint: 'Sugerir una ficha', kBack: 'Elegir otra ficha',
+    rule1: 'Quédate sin fichas primero y ganas todos los puntos de las otras manos. Si nadie puede jugar, el lado con menos puntos gana la diferencia.', rule2: 'En Cincos, el primer doble es especial: admite fichas por sus cuatro lados. Un doble en un extremo cuenta sus dos mitades.',
+    played: '{who} juega {tile}', youPlayed: 'Juegas {tile}', endsAre: 'Extremos abiertos: {list}', digit: '{n}', noTiles: 'No hay fichas en la mesa', holds: 'Fichas en la mano: {list}', handName: 'Tu mano', fitsNot: 'no encaja', fitsOne: 'encaja', fitsMany: 'encaja en {n} extremos', whichEnd: 'Extremo {n}, en el {on}', tipDrawSaid: 'Tu turno. Nada encaja: roba una ficha',
+  },
+  fr: {
+    title: 'DOMINOS', goal: 'Assemblez les bouts, videz votre main et gagnez les points que les autres tiennent encore.',
+    duel: '1 Un contre un', pairs: '2 En équipes', shared: '3 Deux personnes ici', draw: 'Pioche', block: 'Blocage', fives: 'Tous les cinq', gentle: 'Facile', even: 'Moyen', hard: 'Difficile', target: 'En {n}',
+    drawSays: 'Vous ne pouvez pas jouer ? Piochez jusqu’à pouvoir.', blockSays: 'Vous ne pouvez pas jouer ? Vous passez.', fivesSays: 'Marquez dès que les bouts ouverts font un multiple de cinq.',
+    tally: 'À ce niveau : {won} gagnées, {lost} perdues', gentleSays: 'Réfléchit peu et se trompe souvent', evenSays: 'Joue avec sérieux', hardSays: 'Devine ce que chacun tient probablement', sharedSays: 'Jouez à tour de rôle sur le même écran. Les mains restent cachées entre deux tours',
+    resume: '{Space} reprend la partie sauvegardée · {N} en commence une autre, comme choisi ci-dessus', keysTitle: '{← →} niveau · {G} jeu · {T} points pour gagner · {?} commandes et règles',
+    you: 'Vous', computer: 'Ordinateur', partner: 'Partenaire', left: 'Gauche', right: 'Droite', one: 'Joueur 1', two: 'Joueur 2', us: 'Votre équipe', them: 'L’autre équipe',
+    yourTurn: 'À vous', turnOf: 'Au tour de {who}', thinks: '{who} : réflexion', score: '{a} {x} · {b} {y} · en {n}', endsAdd: 'Les bouts font {n}', stock: { one: '1 domino à piocher', other: '{n} dominos à piocher' },
+    tipPlay: '{← →} choisir · {Space} jouer', tipArm: '{← →} quel bout · {Space} jouer · {X} retour', tipDraw: 'Rien ne va : {Space} pioche un domino', tipLead: 'Commencez avec n’importe quel domino', tipMust: 'Le plus fort double ouvre la première manche',
+    draws: '{who} pioche', passes: '{who} passe', youPass: 'Rien ne va : vous passez', plus: '{who} +{n}', noFit: 'Ce domino ne va à aucun bout',
+    veil: 'Au tour de {who} : appuyez sur {Space} quand vous seul voyez l’écran', out: '{who} a tout posé', blocked: 'Personne ne peut jouer', youOut: 'Vous avez tout posé', roundPoints: { one: '{who} : 1 point', other: '{who} : {n} points' }, youScore: { one: 'Vous marquez 1 point', other: 'Vous marquez {n} points' }, weScore: { one: 'Votre équipe marque 1 point', other: 'Votre équipe marque {n} points' }, theyScore: { one: 'L’autre équipe marque 1 point', other: 'L’autre équipe marque {n} points' }, tie: 'Égalité des mains : personne ne marque', holding: 'En main : {a} {x}, {b} {y}', nextRound: 'Appuyez sur {Space} pour la manche {n}', seeResult: 'Appuyez sur {Space} pour terminer',
+    victory: 'VICTOIRE', defeat: 'DÉFAITE', wins: 'VICTOIRE : {who}', final: '{x} à {y}, en {rounds}', rounds: { one: '1 manche', other: '{n} manches' }, resigned: 'VOUS ABANDONNEZ', gaveUp: '{who} abandonne',
+    giveUp: 'Appuyez sur {G} pour abandonner cette partie', hint: 'Conseil {H}', drawButton: 'Piocher {C}',
+    kMove: 'Choisir un domino, ou le bout', kPlay: 'Jouer le domino', kMouse: 'Cliquez sur un domino, puis sur un bout', kDraw: 'Piocher, quand rien ne va', kHint: 'Conseiller un domino', kBack: 'Choisir un autre domino',
+    rule1: 'Posez tout en premier et vous marquez tous les points restant dans les autres mains. Si personne ne peut jouer, le côté le plus léger marque la différence.', rule2: 'À Tous les cinq, le premier double est spécial : on peut jouer sur ses quatre côtés. Un double à un bout compte ses deux moitiés.',
+    played: '{who} joue {tile}', youPlayed: 'Vous jouez {tile}', endsAre: 'Bouts ouverts : {list}', digit: '{n}', noTiles: 'Aucun domino sur la table', holds: 'Dominos en main : {list}', handName: 'Votre main', fitsNot: 'ne va pas', fitsOne: 'va', fitsMany: 'va à {n} bouts', whichEnd: 'Bout {n}, sur le {on}', tipDrawSaid: 'À vous. Rien ne va : piochez un domino',
+  },
+  de: {
+    title: 'DOMINO', goal: 'Lege passend an, leere deine Hand und hol dir die Augen, die die anderen noch halten.',
+    duel: '1 Eins gegen eins', pairs: '2 Zu zweit im Team', shared: '3 Zwei Leute hier', draw: 'Ziehen', block: 'Blockieren', fives: 'Fünfer', gentle: 'Leicht', even: 'Mittel', hard: 'Schwer', target: 'Bis {n}',
+    drawSays: 'Nichts passt? Zieh, bis etwas passt.', blockSays: 'Nichts passt? Du setzt aus.', fivesSays: 'Punkte gibt es, sobald die offenen Enden ein Vielfaches von fünf ergeben.',
+    tally: 'Auf dieser Stufe: {won} gewonnen, {lost} verloren', gentleSays: 'Denkt wenig nach und irrt sich oft', evenSays: 'Spielt solide', hardSays: 'Schließt darauf, was alle wahrscheinlich halten', sharedSays: 'Spielt abwechselnd am selben Bildschirm. Dazwischen bleiben die Steine verdeckt',
+    resume: '{Space} setzt das gespeicherte Spiel fort · {N} beginnt ein neues wie oben gewählt', keysTitle: '{← →} Stufe · {G} Spielart · {T} Punkte zum Sieg · {?} Steuerung und Regeln',
+    you: 'Du', computer: 'Computer', partner: 'Partner', left: 'Links', right: 'Rechts', one: 'Spieler 1', two: 'Spieler 2', us: 'Dein Team', them: 'Das andere Team',
+    yourTurn: 'Du bist dran', turnOf: 'Am Zug: {who}', thinks: '{who} überlegt', score: '{a} {x} · {b} {y} · bis {n}', endsAdd: 'Die Enden ergeben {n}', stock: { one: 'Noch 1 Stein zum Ziehen', other: 'Noch {n} Steine zum Ziehen' },
+    tipPlay: '{← →} wählen · {Space} legen', tipArm: '{← →} welches Ende · {Space} legen · {X} zurück', tipDraw: 'Nichts passt: {Space} zieht einen Stein', tipLead: 'Beginne mit einem beliebigen Stein', tipMust: 'Der höchste Pasch eröffnet die erste Runde',
+    draws: '{who} zieht', passes: '{who} setzt aus', youPass: 'Nichts passt: Du setzt aus', plus: '{who} +{n}', noFit: 'Dieser Stein passt an kein Ende',
+    veil: 'Am Zug: {who}. {Space} drücken, wenn nur du den Bildschirm siehst', out: '{who} hat alles abgelegt', blocked: 'Niemand kann legen', youOut: 'Du hast alles abgelegt', roundPoints: { one: '{who}: 1 Punkt', other: '{who}: {n} Punkte' }, youScore: { one: 'Du bekommst 1 Punkt', other: 'Du bekommst {n} Punkte' }, weScore: { one: 'Dein Team bekommt 1 Punkt', other: 'Dein Team bekommt {n} Punkte' }, theyScore: { one: 'Das andere Team bekommt 1 Punkt', other: 'Das andere Team bekommt {n} Punkte' }, tie: 'Beide Seiten halten gleich viel: keine Punkte', holding: 'Auf der Hand: {a} {x}, {b} {y}', nextRound: 'Mit {Space} zu Runde {n}', seeResult: 'Mit {Space} zum Ergebnis',
+    victory: 'SIEG', defeat: 'NIEDERLAGE', wins: 'SIEG: {who}', final: '{x} zu {y}, in {rounds}', rounds: { one: '1 Runde', other: '{n} Runden' }, resigned: 'DU HAST AUFGEGEBEN', gaveUp: '{who} hat aufgegeben',
+    giveUp: 'Mit {G} dieses Spiel aufgeben', hint: 'Tipp {H}', drawButton: 'Ziehen {C}',
+    kMove: 'Stein oder Ende wählen', kPlay: 'Den Stein legen', kMouse: 'Erst einen Stein, dann ein Ende anklicken', kDraw: 'Einen Stein ziehen, wenn nichts passt', kHint: 'Einen Stein vorschlagen', kBack: 'Einen anderen Stein wählen',
+    rule1: 'Wer zuerst alles ablegt, bekommt alle Augen aus den anderen Händen. Kann niemand legen, bekommt die leichtere Seite den Unterschied.', rule2: 'Bei Fünfer ist der erste Pasch besonders: An alle vier Seiten darf angelegt werden. Ein Pasch am Ende zählt mit beiden Hälften.',
+    played: '{who} legt {tile}', youPlayed: 'Du legst {tile}', endsAre: 'Offene Enden: {list}', digit: '{n}', noTiles: 'Kein Stein auf dem Tisch', holds: 'Steine auf der Hand: {list}', handName: 'Deine Hand', fitsNot: 'passt nicht', fitsOne: 'passt', fitsMany: 'passt an {n} Enden', whichEnd: 'Ende {n}, an der {on}', tipDrawSaid: 'Du bist dran. Nichts passt: Zieh einen Stein',
+  },
+};
+// The words every one of these games shares, by language. A game's own words.js wins where both have one.
+const SHARED_WORDS = {
+  en: {
+    language: 'English', auto: 'Automatic', begin: 'Press {Space} to begin', paused: 'PAUSED', resumeKey: 'Press {Esc} to resume', leave: 'Press {Q} to go back to Game Vibes', again: 'Press {Space} to play again', newBest: 'New best!', best: 'BEST',
+    controls: 'CONTROLS', arrows: 'Arrows / WASD', mouse: 'Mouse', space: 'Space / Enter', kPause: 'Pause, resume, back to all games', kMute: 'Sound on or off', kOptions: 'Options, when paused or on the title', kInfo: 'Read out where things stand', close: 'Press any key to close',
+    options: 'OPTIONS', optionsKey: 'Options {O}', optLanguage: 'Language', optMotion: 'Movement', motionAuto: 'As the system says', motionLess: 'Less', motionFull: 'Full', optGlow: 'Glow', optSound: 'Sound', on: 'On', off: 'Off', optLog: 'Log', showLog: 'Show', saveLog: 'Save as a file', logSays: 'What happened lately. It stays on this computer unless you share it.', back: 'Press {Esc} to go back',
+    broken: 'Something went wrong. Your game is saved: the log in the options says more.', lostGraphics: 'The graphics stopped for a moment', no3d: 'NO 3D', no3dSays: 'This game needs WebGL, and the browser could not start it on this computer.',
+  },
+  pt: {
+    language: 'Português', auto: 'Automático', begin: 'Pressione {Space} para começar', paused: 'PAUSA', resumeKey: 'Pressione {Esc} para continuar', leave: 'Pressione {Q} para voltar ao Game Vibes', again: 'Pressione {Space} para jogar de novo', newBest: 'Novo recorde!', best: 'RECORDE',
+    controls: 'CONTROLES', arrows: 'Setas / WASD', mouse: 'Mouse', space: 'Espaço / Enter', kPause: 'Pausar, continuar, voltar à lista de jogos', kMute: 'Ligar ou desligar o som', kOptions: 'Opções, na pausa ou no início', kInfo: 'Ler em voz alta a situação do jogo', close: 'Pressione qualquer tecla para fechar',
+    options: 'OPÇÕES', optionsKey: 'Opções {O}', optLanguage: 'Idioma', optMotion: 'Movimento', motionAuto: 'Como no sistema', motionLess: 'Menos', motionFull: 'Completo', optGlow: 'Brilho', optSound: 'Som', on: 'Ligado', off: 'Desligado', optLog: 'Registro', showLog: 'Mostrar', saveLog: 'Salvar em arquivo', logSays: 'O que aconteceu há pouco. Fica neste computador, a menos que você compartilhe.', back: 'Pressione {Esc} para voltar',
+    broken: 'Algo deu errado. Seu jogo está salvo: o registro nas opções diz mais.', lostGraphics: 'Os gráficos pararam por um momento', no3d: 'SEM 3D', no3dSays: 'Este jogo precisa de WebGL, e o navegador não conseguiu iniciá-lo neste computador.',
+  },
+  es: {
+    language: 'Español', auto: 'Automático', begin: 'Pulsa {Space} para empezar', paused: 'PAUSA', resumeKey: 'Pulsa {Esc} para seguir', leave: 'Pulsa {Q} para volver a Game Vibes', again: 'Pulsa {Space} para jugar otra vez', newBest: '¡Nuevo récord!', best: 'RÉCORD',
+    controls: 'CONTROLES', arrows: 'Flechas / WASD', mouse: 'Ratón', space: 'Espacio / Intro', kPause: 'Pausar, seguir, volver a la lista de juegos', kMute: 'Activar o quitar el sonido', kOptions: 'Opciones, en la pausa o al inicio', kInfo: 'Leer en voz alta cómo va el juego', close: 'Pulsa cualquier tecla para cerrar',
+    options: 'OPCIONES', optionsKey: 'Opciones {O}', optLanguage: 'Idioma', optMotion: 'Movimiento', motionAuto: 'Como el sistema', motionLess: 'Menos', motionFull: 'Completo', optGlow: 'Resplandor', optSound: 'Sonido', on: 'Sí', off: 'No', optLog: 'Registro', showLog: 'Mostrar', saveLog: 'Guardar en un archivo', logSays: 'Lo que ha pasado hace poco. Se queda en este ordenador salvo que lo compartas.', back: 'Pulsa {Esc} para volver',
+    broken: 'Algo ha fallado. Tu partida está guardada: el registro, en las opciones, dice más.', lostGraphics: 'Los gráficos se han parado un momento', no3d: 'SIN 3D', no3dSays: 'Este juego necesita WebGL y el navegador no ha podido iniciarlo en este ordenador.',
+  },
+  fr: {
+    language: 'Français', auto: 'Automatique', begin: 'Appuyez sur {Space} pour commencer', paused: 'PAUSE', resumeKey: 'Appuyez sur {Esc} pour reprendre', leave: 'Appuyez sur {Q} pour revenir à Game Vibes', again: 'Appuyez sur {Space} pour rejouer', newBest: 'Nouveau record !', best: 'RECORD',
+    controls: 'COMMANDES', arrows: 'Flèches / WASD', mouse: 'Souris', space: 'Espace / Entrée', kPause: 'Pause, reprise, retour à la liste des jeux', kMute: 'Activer ou couper le son', kOptions: 'Options, en pause ou à l’accueil', kInfo: 'Lire à voix haute où en est la partie', close: 'Appuyez sur une touche pour fermer',
+    options: 'OPTIONS', optionsKey: 'Options {O}', optLanguage: 'Langue', optMotion: 'Mouvement', motionAuto: 'Comme le système', motionLess: 'Réduit', motionFull: 'Complet', optGlow: 'Halo', optSound: 'Son', on: 'Oui', off: 'Non', optLog: 'Journal', showLog: 'Afficher', saveLog: 'Enregistrer dans un fichier', logSays: 'Ce qui s’est passé récemment. Il reste sur cet ordinateur, sauf si vous le partagez.', back: 'Appuyez sur {Esc} pour revenir',
+    broken: 'Un problème est survenu. Votre partie est sauvegardée : le journal, dans les options, en dit plus.', lostGraphics: 'L’affichage s’est arrêté un instant', no3d: 'PAS DE 3D', no3dSays: 'Ce jeu a besoin de WebGL, que le navigateur n’a pas pu démarrer sur cet ordinateur.',
+  },
+  de: {
+    language: 'Deutsch', auto: 'Automatisch', begin: '{Space} drücken, um zu beginnen', paused: 'PAUSE', resumeKey: 'Weiter mit {Esc}', leave: 'Mit {Q} zurück zu Game Vibes', again: 'Mit {Space} noch einmal spielen', newBest: 'Neuer Rekord!', best: 'REKORD',
+    controls: 'STEUERUNG', arrows: 'Pfeile / WASD', mouse: 'Maus', space: 'Leertaste / Enter', kPause: 'Pause, weiter, zurück zur Spieleliste', kMute: 'Ton an oder aus', kOptions: 'Optionen, in der Pause oder am Anfang', kInfo: 'Den Spielstand vorlesen', close: 'Zum Schließen eine Taste drücken',
+    options: 'OPTIONEN', optionsKey: 'Optionen {O}', optLanguage: 'Sprache', optMotion: 'Bewegung', motionAuto: 'Wie im System', motionLess: 'Weniger', motionFull: 'Voll', optGlow: 'Leuchten', optSound: 'Ton', on: 'An', off: 'Aus', optLog: 'Protokoll', showLog: 'Zeigen', saveLog: 'Als Datei speichern', logSays: 'Was zuletzt geschah. Es bleibt auf diesem Computer, solange du es nicht teilst.', back: 'Zurück mit {Esc}',
+    broken: 'Etwas ist schiefgegangen. Dein Spiel ist gespeichert: Mehr steht im Protokoll in den Optionen.', lostGraphics: 'Die Grafik hat kurz ausgesetzt', no3d: 'KEIN 3D', no3dSays: 'Dieses Spiel braucht WebGL, und der Browser konnte es auf diesem Computer nicht starten.',
+  },
+};
+for (const [lang, words] of Object.entries(SHARED_WORDS)) WORDS[lang] = { ...words, ...WORDS[lang] };
+// ---- What happened -------------------------------------------------------------------------------
+// Kept in memory, with the last part saved for the next start, so a bug report has something to go on. Nothing
+// is sent anywhere: the player can read it, and save it as a file, from the options.
+const _book = logbook(() => performance.now(), 300);
+const log = (level, event, data) => _book.add(level, event, data);
+function _keepLog() { if (!FIXED_SEED) saved.set('log', _book.lines().slice(-100)); }
+addEventListener('error', event => { log('error', event.message, { stack: event.error?.stack?.split('\n').slice(0, 4) }); _keepLog(); });
+addEventListener('unhandledrejection', event => { log('error', 'promise', { reason: String(event.reason?.stack ?? event.reason).split('\n').slice(0, 4) }); _keepLog(); });
+addEventListener('pagehide', () => _keepLog());
+// =============================================================================
+// THE FRAME, PART ONE: what the game builds on. The same in every one of these games.
+// The game may use: renderer, scene, camera, sun, fitCamera, saved,
+// FIXED_SEED, random, isHeld, wasPressed, pointer, wasClicked, pick, pickPlane, sound, noise,
+// score, best, state, shake, $. Names starting with _ are the frame's alone.
+// =============================================================================
+
+// omarchy-games-vibes-launch opens the game as index.html#palette=<the current theme as JSON>, and
+// `omarchy agent look page --theme` does the same for another theme. #seed=1 replays the same round.
+function launchParam(name) {
+  return new URLSearchParams(location.hash.slice(1)).get(name);
+}
+
+function themed(fallback) {
+  let current = {};
+  try { current = JSON.parse(launchParam('palette') ?? '{}'); } catch {}
+  const palette = { ...fallback };
+  for (const key of Object.keys(fallback)) {
+    const value = current[key];
+    if (key === 'mode' ? value === 'light' || value === 'dark' : /^#[0-9a-f]{6}$/i.test(value ?? '')) palette[key] = value;
+  }
+  return palette;
+}
+
+for (const [key, value] of Object.entries(PALETTE)) document.documentElement.style.setProperty(`--${key}`, value);
+
+// Saved data. Storage can fail or hold junk; the game must still run.
+const saved = {
+  get(key, fallback) { try { const v = JSON.parse(localStorage.getItem(`omarchy-game:${NAME}:${key}`)); return v ?? fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(`omarchy-game:${NAME}:${key}`, JSON.stringify(value)); } catch (error) { log('warn', 'save failed', { key, error: error.name }); } },
+  remove(key) { try { localStorage.removeItem(`omarchy-game:${NAME}:${key}`); } catch {} },
+};
+
+// Seeded randomness, so #seed=1 plays the same round on every run.
+const FIXED_SEED = launchParam('seed') !== null;
+let _seed = Number(launchParam('seed') ?? Date.now()) >>> 0;
+function random() {
+  _seed = (_seed + 0x6d2b79f5) >>> 0;
+  let t = Math.imul(_seed ^ (_seed >>> 15), _seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+// Without WebGL nothing can draw, so say so in the window rather than show a title screen that never starts.
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+} catch (error) {
+  for (const screen of document.querySelectorAll('.screen, #hud')) screen.remove();
+  document.body.insertAdjacentHTML('beforeend', '<div class="screen show"><div><h1></h1><p></p><p class="dim"></p></div></div>');
+  const text = speaker(WORDS, pickLanguage(WORDS, navigator.languages)), box = document.querySelector('.screen > div').children; box[0].textContent = text('no3d'); box[1].textContent = text('no3dSays');
+  document.querySelector('.screen .dim').textContent = error.message;
+  addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.code === 'Escape' || event.key.toLowerCase() === 'q') history.back();
+  });
+  throw error;
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(PALETTE.background);
+scene.fog = new THREE.Fog(PALETTE.background, 30, 70);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 200);
+
+// Lit this way, a MeshStandardMaterial shows close to its PALETTE colour in dark and light themes alike.
+const _light = PALETTE.mode === 'light';
+scene.add(new THREE.HemisphereLight('#ffffff', PALETTE.background, _light ? 0.7 : 0.9));
+const sun = new THREE.DirectionalLight('#ffffff', _light ? 1.2 : 1.5);
+sun.position.set(6, 15, 8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 50 });
+scene.add(sun);
+
+// Aim the camera down at a width × depth area around target, tilted from the horizontal, and back it
+// off until all four corners of the area are inside the window with a margin. Call it from resized().
+function fitCamera(width, depth, { tilt = 0.9, target = [0, 0, 0], margin = 0.9 } = {}) {
+  const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => new THREE.Vector3(target[0] + x * width / 2, target[1], target[2] + z * depth / 2));
+  const place = distance => {
+    camera.position.set(target[0], target[1] + distance * Math.sin(tilt), target[2] + distance * Math.cos(tilt));
+    camera.lookAt(...target);
+    camera.updateMatrixWorld();
+  };
+  const fits = () => corners.every(corner => {
+    if (corner.clone().applyMatrix4(camera.matrixWorldInverse).z >= 0) return false;   // behind the camera
+    const p = corner.clone().project(camera);
+    return Math.abs(p.x) <= margin && Math.abs(p.y) <= margin;
+  });
+  let near = 0.5, far = 1000;
+  for (let i = 0; i < 40; i++) {
+    const distance = (near + far) / 2;
+    place(distance);
+    if (fits()) far = distance; else near = distance;
+  }
+  place(far);
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  if (typeof resized === 'function') resized();
+});
+
+// Keys. isHeld() is what is down now. wasPressed() is what went down since it was last asked: once per
+// frame for the screens, and once per simulation step inside update(), so a press is never lost or doubled.
+const keyBinding = event => {
+  const key = event.key.toLowerCase();
+  return /^[a-z/?]$/.test(key) ? key : event.code;
+};
+const _held = new Map(), _pressed = new Set(), _stepPressed = new Set();
+let _inStep = false;
+const isHeld = action => [..._held.values()].some(key => ACTIONS[action].includes(key));
+const wasPressed = action => ACTIONS[action].some(key => (_inStep ? _stepPressed : _pressed).has(key));
+addEventListener('keydown', event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || (event.target.closest?.('button, select, textarea') && ['Enter', 'Space', 'Tab'].includes(event.code))) return;   // that key is for the browser, or for the button in focus
+  const key = (event.repeat && _held.get(event.code)) || keyBinding(event);
+  if (Object.values(ACTIONS).flat().includes(key)) event.preventDefault();
+  const moving = ['left', 'right', 'up', 'down'].some(action => ACTIONS[action].includes(key));
+  if (!event.repeat || (KEY_REPEAT && moving)) { _pressed.add(key); _stepPressed.add(key); }
+  _held.set(event.code, key);
+  _unlockSound();
+});
+addEventListener('click', () => _unlockSound());
+addEventListener('keyup', event => _held.delete(event.code));
+addEventListener('blur', () => _held.clear());
+
+// A gamepad presses the keys PAD gives for its buttons, and the arrows for its stick.
+let _padHeld = new Set();
+function _readPad() {
+  let pads = []; try { pads = [...navigator.getGamepads()]; } catch {}
+  const now = padKeys(pads, { 0: 'Space', 9: 'Escape', 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight', ...PAD });
+  for (const key of now) { if (!_padHeld.has(key)) { _pressed.add(key); _stepPressed.add(key); } _held.set(`pad ${key}`, key); }
+  for (const key of _padHeld) if (!now.has(key)) _held.delete(`pad ${key}`);
+  _padHeld = now;
+}
+
+// The mouse, for games that want it. pointer.x/y run -1..1 across the window; wasClicked(button) works
+// like wasPressed (0 left, 1 middle, 2 right); pick(objects) is the nearest hit under the pointer, or null.
+const pointer = new THREE.Vector2(), _clicks = new Set(), _stepClicks = new Set(), _raycaster = new THREE.Raycaster();
+const wasClicked = (button = 0) => (_inStep ? _stepClicks : _clicks).has(button);
+renderer.domElement.addEventListener('pointermove', event => pointer.set(event.clientX / innerWidth * 2 - 1, -(event.clientY / innerHeight) * 2 + 1));
+renderer.domElement.addEventListener('pointerdown', event => { _clicks.add(event.button); _stepClicks.add(event.button); _unlockSound(); });
+renderer.domElement.addEventListener('contextmenu', event => event.preventDefault());
+document.addEventListener('mousedown', event => { if (event.target.closest('button')) event.preventDefault(); });  // a clicked button must not keep focus for Space
+function pick(objects) {
+  _raycaster.setFromCamera(pointer, camera);
+  return _raycaster.intersectObjects(objects, true)[0] ?? null;
+}
+function pickPlane(y = 0) {
+  _raycaster.setFromCamera(pointer, camera);
+  return _raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), new THREE.Vector3());
+}
+
+// Sound, synthesized so the game stays one file. Browsers allow it only after a key press or click.
+let _audio = null, _muted = saved.get('muted', false);
+let _limiter = null;
+function _unlockSound() {
+  try { _audio ??= new AudioContext(); _audio.resume(); } catch {}
+}
+// Everything heard goes through here, so many sounds at once never crackle.
+function speakers() {
+  if (!_limiter) { _limiter = _audio.createDynamicsCompressor(); _limiter.threshold.value = -14; _limiter.ratio.value = 8; _limiter.attack.value = 0.003; _limiter.release.value = 0.2; _limiter.connect(_audio.destination); }
+  return _limiter;
+}
+let _hiss = null;                          // one second of noise, made once
+function sound(freq = 440, seconds = 0.1, type = 'square', slideTo = freq, volume = 0.15) {
+  if (_muted || _audio?.state !== 'running') return;
+  const t = _audio.currentTime, osc = _audio.createOscillator(), gain = _audio.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(1, slideTo), t + seconds);
+  gain.gain.setValueAtTime(volume, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+  osc.connect(gain).connect(speakers());
+  osc.start(t);
+  osc.stop(t + seconds);
+}
+// Noise for knocks, thuds, explosions and mechanical clicks: lower `tone` sounds duller.
+function noise(seconds = 0.15, volume = 0.2, tone = 2000) {
+  if (_muted || _audio?.state !== 'running') return;
+  if (!_hiss) { _hiss = _audio.createBuffer(1, _audio.sampleRate, _audio.sampleRate); const data = _hiss.getChannelData(0); for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1; }
+  const t = _audio.currentTime;
+  const source = _audio.createBufferSource(), filter = _audio.createBiquadFilter(), gain = _audio.createGain();
+  source.buffer = _hiss; source.loop = true;
+  filter.type = 'lowpass';
+  filter.frequency.value = tone;
+  gain.gain.setValueAtTime(volume, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+  source.connect(filter).connect(gain).connect(speakers());
+  source.start(t, Math.random()); source.stop(t + seconds);
+}
+
+const $ = id => document.getElementById(id);
+let state = 'title', score = 0, best = saved.get('best', null), shake = 0;
+let _helpFrom = 'title';
+
+// ---- For everyone: languages, options, screen readers, and when something breaks -----------------
+const comfort = { motion: 'auto', glow: true, ...saved.get('comfort', {}) }, _still = matchMedia('(prefers-reduced-motion: reduce)');
+const calm = () => comfort.motion === 'auto' ? _still.matches : comfort.motion === 'less';
+// A browser may go on reporting the language it was first opened in; Intl follows the desktop's.
+const LANG = pickLanguage(WORDS, [saved.get('lang', null), Intl.DateTimeFormat().resolvedOptions().locale, ...navigator.languages].filter(Boolean)), say = speaker(WORDS, LANG);
+document.documentElement.lang = LANG;
+
+// Texts name keys as {Space}, and those show as keys. Other gaps are filled in as usual.
+const _KEY = /\{(Space|Esc|← →|\?|[A-Z])\}/;
+function fill(el, key, gaps) { el.replaceChildren(...say(key, gaps).split(_KEY).map((part, i) => { if (i % 2 === 0) return part; const k = document.createElement('span'); k.className = 'key'; k.textContent = part; return k; })); }
+const spoken = (key, gaps) => say(key, gaps).replace(/[{}]/g, '');
+const put_ = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+
+// Colours for words, moved toward black or white where the theme's own would be hard to read.
+{
+  const { background: ground, foreground, accent } = PALETTE, text = readable(foreground, ground, 7), root = document.documentElement.style;
+  root.setProperty('--text', text); root.setProperty('--bright', readable(accent, ground, 4.5)); root.setProperty('--soft', readable(blend(foreground, ground, 0.35), ground, 4.5)); root.setProperty('--edge', readable(blend(foreground, ground, 0.6), ground, 3));
+  const style = document.createElement('style'); style.textContent = `
+    body { color: var(--text); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace, sans-serif; } .key, .screen h1, button b { color: var(--bright); } .dim { color: var(--soft); }
+    button { color: var(--text); border-color: var(--edge); } .row, #hud, #panel { flex-wrap: wrap; } .screen { overflow: auto; } .screen > div { margin: auto; max-width: min(92vw, 1000px); box-sizing: border-box; outline: none; }
+    :focus-visible { outline: 3px solid var(--bright); outline-offset: 2px; } button.plain { background: none; border: none; padding: 4px 10px; font-size: 18px; } .away { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    #options .row { align-items: center; justify-content: flex-start; margin: 10px 0; } #options .row > span { width: 7.5em; text-align: right; margin-inline-end: 8px; } #log { width: min(80vw, 860px); height: 34vh; font: 13px monospace; background: var(--background); color: var(--text); pointer-events: auto; }
+    @media (max-height: 640px) { .screen > div { padding: 12px 24px; } .screen h1 { font-size: 34px; margin-bottom: 4px; } .screen p, button { font-size: 15px; } .row { margin: 5px 0 !important; } }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }`; document.head.append(style);
+  document.body.insertAdjacentHTML('beforeend', '<div id="live" class="away" aria-live="polite" aria-atomic="true"></div><div id="alert" class="away" aria-live="assertive" aria-atomic="true"></div><div id="mirror" class="away" role="group"></div><div id="options" class="screen"><div><h1 data-say="options"></h1><div id="settings"></div><p id="log-says" class="dim" data-say="logSays" hidden></p><textarea id="log" readonly hidden></textarea><p class="dim" data-say="back"></p></div></div>');
+}
+const SCREENS = ['title', 'paused', 'over', 'help', 'options'];
+for (const id of SCREENS) { const box = $(id).firstElementChild, head = box.querySelector('h1'); head.id ||= `${id}-name`; box.tabIndex = -1; box.setAttribute('role', 'dialog'); box.setAttribute('aria-labelledby', head.id); }
+$('over').firstElementChild.setAttribute('aria-describedby', 'over-detail'); $('log').setAttribute('aria-label', say('optLog')); renderer.domElement.setAttribute('aria-hidden', 'true');
+for (const el of document.querySelectorAll('[data-say]')) fill(el, el.dataset.say);
+
+// Whatever is behind a screen can't be reached while it is up, and the screen is read out as it opens.
+function _attend() {
+  for (const el of document.body.children) if (el.id && !['live', 'alert'].includes(el.id)) el.inert = SCREENS.includes(el.id) ? !el.classList.contains('show') : state !== 'playing';
+  const open = document.querySelector('.screen.show > div'); if (open) { if (!open.contains(document.activeElement)) open.focus({ preventScroll: true }); } else if (_reading) _aimed(); else document.activeElement?.blur();
+}
+
+// tell: read out when there is a pause. urge: read out at once, for the answer to a key.
+const _polite = caller(0.5), _urgent = caller(0.05), tell = text => _polite.say(text), urge = text => _urgent.say(text);
+function _announce(dt) { for (const [voice, id] of [[_polite, 'live'], [_urgent, 'alert']]) { const text = voice.next(dt); if (text) $(id).textContent = text; } }
+
+// The board again as buttons, for screen readers: name says what it is, cells what is on each spot. Arrow keys
+// move the game's own cursor, and the focus follows it once the player has gone into the board.
+let _reading = false, _spot = 0, _pressSpot = null;
+$('mirror').addEventListener('focusin', () => { _reading = true; }); $('mirror').addEventListener('focusout', event => { if (event.relatedTarget) _reading = false; });
+function mirror(name, cells, at, press) {
+  const box = $('mirror'); box.setAttribute('aria-label', name); _spot = at; _pressSpot = press;
+  while (box.children.length > cells.length) box.lastChild.remove();
+  while (box.children.length < cells.length) { const b = document.createElement('button'), i = box.children.length; b.onclick = () => _pressSpot(i); box.append(b); }
+  cells.forEach((text, i) => { const b = box.children[i]; if (b.textContent !== text) b.textContent = text; b.tabIndex = i === at ? 0 : -1; }); if (_reading && state === 'playing') _aimed();
+}
+function _aimed() { $('mirror').children[_spot]?.focus({ preventScroll: true }); }
+
+// Options, from the title, the pause screen and the end.
+let _optionsFrom = 'title';
+function _setting(name, choices, at, act) {
+  const row = document.createElement('div'), label = document.createElement('span'); row.className = 'row'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', name); label.textContent = name; row.append(label);
+  choices.forEach((text, n) => { const b = document.createElement('button'); b.textContent = text; b.onclick = () => { act(n); mark(n); }; row.append(b); });
+  const mark = on => [...row.querySelectorAll('button')].forEach((b, n) => { b.classList.toggle('on', n === on); if (on >= 0) b.setAttribute('aria-pressed', n === on); }); mark(at); $('settings').append(row);
+}
+const _comfortable = (key, value) => { comfort[key] = value; saved.set('comfort', comfort); };
+function openOptions() {
+  _optionsFrom = state; $('settings').replaceChildren(); $('log').hidden = $('log-says').hidden = true; const langs = Object.keys(SHARED_WORDS);
+  _setting(say('optLanguage'), [say('auto'), ...langs.map(l => SHARED_WORDS[l].language)], langs.indexOf(saved.get('lang', null)) + 1, n => { if (n) saved.set('lang', langs[n - 1]); else saved.remove('lang'); location.reload(); });
+  _setting(say('optMotion'), [say('motionAuto'), say('motionLess'), say('motionFull')], ['auto', 'less', 'full'].indexOf(comfort.motion), n => _comfortable('motion', ['auto', 'less', 'full'][n]));
+  if (PALETTE.mode === 'dark') _setting(say('optGlow'), [say('on'), say('off')], comfort.glow ? 0 : 1, n => _comfortable('glow', n === 0));
+  _setting(say('optSound'), [say('on'), say('off')], _muted ? 1 : 0, n => { _muted = n === 1; saved.set('muted', _muted); });
+  if (typeof gameOptions === 'function') gameOptions(_setting);
+  _setting(say('optLog'), [say('showLog'), say('saveLog')], -1, n => { const text = _report(); if (!n) { $('log').hidden = $('log-says').hidden = false; $('log').value = text; $('log').focus(); return; } const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = `${NAME}-log.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
+  show('options');
+}
+function closeOptions() { show(_optionsFrom); }
+$('options').addEventListener('keydown', event => { const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key]; if (!by || event.target.id === 'log') return; const all = [...$('settings').querySelectorAll('button')], i = all.indexOf(document.activeElement); all[(i + by + all.length) % all.length].focus(); });
+for (const [id, act] of [['begin', () => startRound()], ['resume', () => startRound()], ['again', () => startRound()], ['go-on', () => show('playing')], ['leave', () => history.back()], ['to-options', () => openOptions()], ['to-options-too', () => openOptions()]]) if ($(id)) $(id).onclick = act;
+
+// When something breaks the player is told, once, and the game goes on if it can.
+const _before = saved.get('log', []), _faults = new Set();
+function _report() { const gl = renderer.getContext(); return [`${NAME}, ${LANG}, ${PALETTE.mode}, ${gl.getParameter(gl.RENDERER)}, ${innerWidth}×${innerHeight} at ${renderer.getPixelRatio().toFixed(2)}`, '--- last time', ..._before, '--- now', ..._book.lines()].join('\n'); }
+function _failed(error) {
+  if (_faults.has(error.message)) return; _faults.add(error.message); log('error', error.message, { stack: error.stack?.split('\n').slice(0, 4) }); _keepLog(); console.error(error);
+  if (typeof herald === 'function') herald(say('broken'), 6);
+}
+renderer.domElement.addEventListener('webglcontextlost', () => { log('warn', 'graphics lost'); if (state === 'playing') show('paused'); });
+renderer.domElement.addEventListener('webglcontextrestored', () => { log('info', 'graphics back'); renderer.shadowMap.needsUpdate = true; tell(say('lostGraphics')); });
+
+// Less sharp while the computer can't keep up. Not with a fixed seed, whose pictures are compared.
+let sharpness = 1; const _pace = pacer();
+function _sharpen(dt) { if (FIXED_SEED) return; const share = _pace(dt); if (share === sharpness) return; sharpness = share; log('info', 'sharpness', share); fitPixels(); }
+// The rules of dominoes and its computer player. No drawing in here, so all of it can be tested.
+// build.mjs puts this file into index.html without the word `export`.
+
+// Self-contained: the page also hands this function's own text to the thread the computer thinks in.
+// A tile is a number from 0 to 27; TILES says which two halves it has, the lower first.
+function dominoCore(now = Date.now) {
+  const TILES = [];
+  for (let b = 0; b < 7; b++) for (let a = 0; a <= b; a++) TILES.push([a, b]);
+  const isDouble = t => TILES[t][0] === TILES[t][1], has = (t, v) => TILES[t].includes(v);
+  const pips = t => TILES[t][0] + TILES[t][1], weigh = hand => hand.reduce((sum, t) => sum + pips(t), 0);
+  const other = (t, v) => TILES[t][0] === v ? TILES[t][1] : TILES[t][0];
+
+  // The tiles on the table. They grow in arms: 0 and 1 run either way from the first tile. In All Fives
+  // the first double is the spinner, and arms 2 and 3 leave its sides once both its faces are covered.
+  // Each arm: the number it shows, the last tile on it (null: none yet), and how many tiles it has.
+  const lay = t => ({ first: t, spinner: null, arms: TILES[t].map(open => ({ open, last: null, count: 0 })), from: null });
+  function extend(line, t, arm, spinners) {
+    const arms = line.arms.map(a => ({ ...a })), a = arms[arm], next = { ...line, arms };
+    a.open = other(t, a.open);
+    a.last = t;
+    a.count++;
+    if (spinners && line.spinner === null && !isDouble(line.first) && isDouble(t)) { next.spinner = t; next.from = [arm, a.count]; }
+    const spinner = spinnerOf(next, spinners);
+    if (arms.length === 2 && spinner !== null && covered(next)) for (let k = 0; k < 2; k++) arms.push({ open: TILES[spinner][0], last: null, count: 0 });
+    return next;
+  }
+  const spinnerOf = (line, spinners) => spinners && isDouble(line.first) ? line.first : line.spinner;
+  // Both faces of the spinner are taken: on either side if it was the first tile, else by one more tile on its arm.
+  const covered = line => line.from ? line.arms[line.from[0]].count > line.from[1] : line.arms.every(a => a.count);
+
+  // What the open ends add up to, which is what All Fives scores by. A double counts both its halves.
+  function ends(line) {
+    const { first, arms } = line;
+    if (isDouble(first) && !(arms[0].count && arms[1].count)) return pips(first) + arms.reduce((sum, a) => sum + endOf(a), 0);
+    return arms.slice(0, 2).reduce((sum, a) => sum + (a.count ? endOf(a) : a.open), 0) + arms.slice(2).reduce((sum, a) => sum + endOf(a), 0);
+  }
+  const endOf = a => a.last === null ? 0 : isDouble(a.last) ? pips(a.last) : a.open;
+
+  // Where a hand can play: { t, arm }. Two empty arms that are the same count as one.
+  function moves(line, hand) {
+    if (!line) return hand.map(t => ({ t, arm: 0 }));
+    const same = k => k % 2 && !line.arms[k].count && !line.arms[k - 1].count && (k > 1 || isDouble(line.first));
+    return hand.flatMap(t => line.arms.flatMap((a, arm) => has(t, a.open) && !same(arm) ? [{ t, arm }] : []));
+  }
+  const place = (line, m, spinners) => line ? extend(line, m.t, m.arm, spinners) : lay(m.t);
+  const fives = line => ends(line) % 5 === 0 ? ends(line) : 0;
+
+  // Random numbers from a seed, so the same seed always thinks the same thoughts.
+  let s = 1;
+  const rnd = n => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) % n; };
+  function shuffle(list) { for (let i = list.length - 1; i > 0; i--) { const j = rnd(i + 1); [list[i], list[j]] = [list[j], list[i]]; } return list; }
+
+  // How a round ends for each side: pips caught in the losers' hands. Blocked, the lighter side scores the difference.
+  function settle(hands, out, five) {
+    const caught = side => hands.reduce((sum, hand, p) => sum + (p % 2 === side ? weigh(hand) : 0), 0), pair = [caught(0), caught(1)];
+    const winner = out !== null ? out % 2 : [1, null, 0][Math.sign(pair[1] - pair[0]) + 1];
+    if (winner === null) return { winner, points: 0, pair };
+    const points = pair[1 - winner] - (out !== null ? 0 : pair[winner]);
+    return { winner, points: five ? Math.round(points / 5) * 5 : points, pair };
+  }
+
+  // A guess at everyone's tiles that fits what a player at the table knows: how many each holds, and
+  // which numbers each has shown to be missing. Gives up on the missing numbers if they can't be met.
+  function guess(view) {
+    const pool = shuffle([...view.unseen]), hands = view.counts.map(() => [...view.hand]);
+    const order = view.counts.map((_, p) => p).filter(p => p !== view.me).sort((a, b) => view.lacks[b].length - view.lacks[a].length);
+    for (const p of order) {
+      const fits = pool.filter(t => !view.lacks[p].some(v => has(t, v))), rest = pool.filter(t => view.lacks[p].some(v => has(t, v)));
+      hands[p] = [...fits, ...rest].slice(0, view.counts[p]);
+      for (const t of hands[p]) pool.splice(pool.indexOf(t), 1);
+    }
+    return { hands, stock: pool };
+  }
+
+  // Plays a round out quickly: everyone mostly plays the heaviest tile that goes, doubles first.
+  // Says how many points side 0 comes out ahead by.
+  function rollout(view, first) {
+    const { hands, stock } = guess(view), five = view.kind === 'fives';
+    let line = view.line, turn = view.me, passes = 0, ahead = 0, move = first;
+    for (;;) {
+      const hand = hands[turn], sign = turn % 2 ? -1 : 1;
+      if (!move) {
+        let best = -1;
+        for (const m of moves(line, hand)) { const v = pips(m.t) + (isDouble(m.t) ? 4 : 0) + rnd(6) + (five ? 3 * fives(place(line, m, five)) : 0); if (v > best) { best = v; move = m; } }
+      }
+      if (move) {
+        line = place(line, move, five);
+        hand.splice(hand.indexOf(move.t), 1);
+        if (five) ahead += sign * fives(line);
+        passes = 0;
+        move = null;
+        if (!hand.length) return ahead + sign * settle(hands, turn, five).points;
+      } else if (stock.length) { hand.push(stock.pop()); continue; }
+      else if (++passes === hands.length) { const { winner, points } = settle(hands, null, five); return ahead + (winner ? -points : points); }
+      turn = (turn + 1) % hands.length;
+    }
+  }
+
+  // The computer's move, from what it can see: its own hand, the table, and what the others have shown.
+  // It deals out the hidden tiles over and over, plays each deal to the end, and keeps to what does best.
+  function think({ view, runs, ms }, seed) {
+    s = seed;
+    const list = moves(view.line, view.hand).map(m => ({ m, n: 0, sum: 0 })), sign = view.me % 2 ? -1 : 1, end = now() + ms;
+    let done = 0;
+    if (list.length > 1) for (; done < runs && now() < end; done++) {
+      const pick = list.reduce((a, k) => worth(k, done) > worth(a, done) ? k : a);
+      pick.n++;
+      pick.sum += sign * rollout(view, pick.m);
+    }
+    const best = list.reduce((a, k) => k.n > a.n ? k : a);
+    return { move: best.m, runs: done, value: best.sum / (best.n || 1) };
+  }
+  const worth = (k, done) => k.n ? k.sum / k.n + 14 * Math.sqrt(Math.log(done) / k.n) : 1e9;
+
+  return { TILES, isDouble, has, pips, weigh, lay, extend, spinnerOf, ends, fives, moves, place, settle, guess, rollout, think, shuffle, reseed: seed => { s = seed; } };
+}
+
+// ---- A match -------------------------------------------------------------------------------------
+// A match is a set of options, the score so far, and the round being played: how the tiles were dealt
+// and the moves since, from which everything else follows. Players 0 and 2 are one side, 1 and 3 the other.
+const core = dominoCore();
+const KINDS = ['draw', 'block', 'fives'], TARGETS = [50, 100, 150], HAND = 7;
+
+// meta: { kind, players (2 or 4), two (two people at one keyboard), level, target }.
+function begin(meta, deck) { return deal({ ...meta, scores: [0, 0], round: 1, leader: null }, deck); }
+function deal(n, deck) {
+  const hands = Array.from({ length: n.players }, (_, p) => deck.slice(p * HAND, (p + 1) * HAND));
+  const round = { ...n, deck, list: [], hands, stock: deck.slice(n.players * HAND), line: null, passes: 0, lacks: hands.map(() => []), drawn: 0, done: null, tiles: [], start: n.scores, scored: 0 };
+  round.must = n.leader === null ? opener(hands) : null;
+  round.turn = round.must === null ? n.leader : hands.findIndex(hand => hand.includes(round.must));
+  round.led = round.turn;
+  return round;
+}
+// The first round is opened with the highest double anyone holds, or else the heaviest tile.
+function opener(hands) {
+  const rank = t => core.pips(t) + (core.isDouble(t) ? 100 : 0) + core.TILES[t][1] / 10;
+  return hands.flat().sort((a, b) => rank(b) - rank(a))[0];
+}
+const options = n => n.done ? [] : core.moves(n.line, n.must === null ? n.hands[n.turn] : [n.must]);
+// What the player whose turn it is has to do: play, draw or pass.
+const duty = n => n.done ? null : options(n).length ? 'play' : n.kind !== 'block' && n.stock.length ? 'draw' : 'pass';
+
+// Does what a move says: { t, arm }, 'draw' or 'pass'. False, with nothing changed, if it isn't allowed.
+// n.scored: what the last move earned.
+function advance(n, move) {
+  const need = duty(n), p = n.turn, hand = n.hands[p];
+  if (typeof move === 'string') {
+    if (move !== need) return false;
+    const shown = [...new Set(n.line.arms.map(a => a.open))];
+    n.scored = 0;
+    n.list.push(move);
+    n.lacks[p] = n.drawn ? shown : [...new Set([...n.lacks[p], ...shown])];         // a tile drawn and kept may hold a number missing before
+    if (move === 'draw') { hand.push(n.stock.pop()); n.drawn++; return true; }
+    if (++n.passes === n.players) finishRound(n, null);
+    else pass(n);
+    return true;
+  }
+  if (!options(n).some(m => m.t === move?.t && m.arm === move.arm)) return false;
+  const { t, arm } = move;
+  n.line = core.place(n.line, move, n.kind === 'fives');
+  n.list.push({ t, arm });
+  n.tiles.push({ t, arm });
+  hand.splice(hand.indexOf(t), 1);
+  n.must = null;
+  n.passes = 0;
+  n.scored = n.kind === 'fives' ? core.fives(n.line) : 0;
+  n.scores = n.scores.map((v, side) => v + (side === p % 2 ? n.scored : 0));
+  if (!hand.length) finishRound(n, p);
+  else pass(n);
+  return true;
+}
+function pass(n) { n.turn = (n.turn + 1) % n.players; n.drawn = 0; }
+function finishRound(n, out) {
+  const { winner, points, pair } = core.settle(n.hands, out, n.kind === 'fives');
+  n.scores = n.scores.map((v, side) => v + (side === winner ? points : 0));
+  n.done = { out, winner, points, pair };
+}
+// Who has won the match, once a round is over: the side at the target with more points. null: play on.
+function champion(n) {
+  const [a, b] = n.scores;
+  const most = Math.max(a, b);
+  return n.done && most >= n.target && a !== b ? [a, b].indexOf(most) : null;
+}
+// The next round, led by whoever went out, or after a block by whoever led the last one.
+const nextRound = (n, deck) => { const { kind, players, two, level, target, scores, round, led, done } = n; return deal({ kind, players, two, level, target, scores, round: round + 1, leader: done.out ?? led }, deck); };
+
+// All that player p may know, which is all the computer is ever told.
+function viewOf(n, p) {
+  const seen = new Set([...n.hands[p], ...n.tiles.map(m => m.t)]);
+  return { me: p, kind: n.kind, hand: n.must === null ? n.hands[p] : [n.must], line: n.line, counts: n.hands.map(h => h.length), lacks: n.lacks, unseen: core.TILES.map((_, t) => t).filter(t => !seen.has(t)) };
+}
+
+// ---- Where the tiles lie -------------------------------------------------------------------------
+// The table is TABLE.w by TABLE.d, a tile is 2 by 1, doubles lie across. Arms run straight until they near
+// an edge or each other, then turn. Gives { t, x, z, dx, dz }: the middle of each tile, and which way it
+// points from its low half to its high one.
+const TABLE = { w: 19, d: 10.5 }, GAP = 0.3;
+function spots(tiles, spinners) {
+  const out = [], tips = [];
+  let line = null;
+  for (const m of tiles) {
+    if (!line) {
+      const across = core.isDouble(m.t), half = across ? 0.5 : 1;
+      out.push(tile(m.t, 0, 0, across ? 0 : 1, across ? 1 : 0));
+      for (const dx of [-1, 1]) tips.push({ x: dx * half, z: 0, dx, dz: 0, on: out[0] });
+    } else {
+      const found = spotFor(out, line, tips, m, spinners);
+      out.push(found.tile);
+      tips[m.arm] = found.tip;
+    }
+    line = core.place(line, m, spinners);
+    if (line.arms.length > tips.length) {
+      const on = out.find(o => o.t === core.spinnerOf(line, true));
+      tips.push(...sidesOf(on));
+    }
+  }
+  return out;
+}
+const tile = (t, x, z, dx, dz) => ({ t, x, z, dx, dz });
+// The two short ends of a spinner, where its side arms begin; and the tile that would go straight on from an end.
+const sidesOf = on => [[-on.dx, -on.dz], [on.dx, on.dz]].map(([dx, dz]) => ({ x: on.x + dx, z: on.z + dz, dx, dz, on }));
+const ahead = ({ x, z, dx, dz }) => tile(null, x + dx, z + dz, dx, dz);
+// Half the room a tile takes up each way.
+const reach = o => [Math.abs(o.dx) + 0.5 * Math.abs(o.dz), Math.abs(o.dz) + 0.5 * Math.abs(o.dx)];
+function overlap(a, b, gap) {
+  const [aw, ad] = reach(a), [bw, bd] = reach(b);
+  return Math.max(0, aw + bw + gap - Math.abs(a.x - b.x)) * Math.max(0, ad + bd + gap - Math.abs(a.z - b.z));
+}
+// The ways on from the end of an arm: straight, or turned to either side.
+function waysOn(tip) {
+  const { on, x, z, dx, dz } = tip, ways = [{ x, z, dx, dz, turn: 0 }], across = core.isDouble(on.t);
+  for (const [ex, ez] of [[-dz, dx], [dz, -dx]]) ways.push({ x: across ? on.x + ex : x + (ex - dx) / 2, z: across ? on.z + ez : z + (ez - dz) / 2, dx: ex, dz: ez, turn: 1 });
+  return ways;
+}
+const crowding = (o, others, on) => others.reduce((sum, b) => sum + (b === on ? 0 : overlap(o, b, GAP)), 0);
+const outside = o => { const [w, d] = reach(o); return Math.max(0, Math.abs(o.x) + w - TABLE.w / 2) + Math.max(0, Math.abs(o.z) + d - TABLE.d / 2); };
+// The best place for a tile at the end of an arm. Touching another tile is worst, then boxing an arm in,
+// then leaving the table, then turning when there is no need.
+function spotFor(out, line, tips, { t, arm }, spinners) {
+  const tip = tips[arm], across = core.isDouble(t), spinner = core.spinnerOf(line, spinners), flip = core.TILES[t][0] !== line.arms[arm].open;
+  const upright = arm < 2 && tip.dz !== 0;                 // the two main arms run along the table, and go up or down only to turn round
+  const blocks = spinner === null || arm > 1 ? [] : sidesOf(out.find(o => o.t === spinner)).map(ahead);       // room kept for the spinner's side arms
+  let best = null;
+  for (const { x, z, dx, dz, turn } of waysOn(tip)) {
+    const long = across ? 1 : 2, mx = x + dx * long / 2, mz = z + dz * long / 2;
+    const o = across ? tile(t, mx, mz, Math.abs(dz), Math.abs(dx)) : tile(t, mx, mz, flip ? -dx : dx, flip ? -dz : dz);
+    const next = { x: x + dx * long, z: z + dz * long, dx, dz, on: o }, all = [...out, ...blocks, o];
+    const stuck = tips.reduce((sum, other, k) => { const end = k === arm ? next : other; return sum + Math.min(...waysOn(end).map(w => crowding(ahead(w), all, end.on))); }, 0);
+    const cost = crowding(o, [...out, ...blocks], tip.on) * 1000 + stuck * 200 + outside(o) * 10 + (upright ? 1 - turn : turn);
+    if (!best || cost < best.cost) best = { cost, tile: o, tip: next };
+  }
+  return best;
+}
+
+// ---- Saving --------------------------------------------------------------------------------------
+const pack = n => { const { kind, players, two, level, target, round, leader, deck, list, start } = n; return { kind, players, two, level, target, round, leader, deck, list, start }; };
+// A saved match, played through again move by move, or null if it isn't one worth going back to.
+function restore(s) {
+  const whole = (v, from, to) => Number.isInteger(v) && v >= from && v <= to;
+  if (!s || !KINDS.includes(s.kind) || ![2, 4].includes(s.players) || !TARGETS.includes(s.target) || !whole(s.level, 0, 2) || !whole(s.round, 1, 999)) return null;
+  if (!Array.isArray(s.deck) || !Array.isArray(s.list) || !Array.isArray(s.start) || s.start.length !== 2 || !s.start.every(v => whole(v, 0, 9999))) return null;
+  if (s.deck.length !== 28 || !core.TILES.every((_, t) => s.deck.includes(t)) || !(s.leader === null || whole(s.leader, 0, s.players - 1))) return null;
+  const { kind, players, level, target, round, leader, deck, start } = s;
+  const n = deal({ kind, players, two: players === 2 && s.two ? 1 : 0, level, target, round, leader, scores: start }, deck);
+  return s.list.every(move => advance(n, move)) ? n : null;
+}
+
+// ---- Glow, music and slow motion -----------------------------------------------------------------
+let composer = null, slow = 0;
+function buildGlow(strength = 0.42, threshold = 0.72) {      // dark themes only: in a light one bloom washes everything out
+  if (!DARK) return;
+  composer = new THREE.EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
+  const bloom = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), strength, 0.5, threshold), size = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => size(w / 2, h / 2);   // soft anyway, so half the size
+  composer.addPass(new THREE.RenderPass(scene, camera)); composer.addPass(bloom); composer.addPass(new THREE.OutputPass());
+}
+function fitPixels() {                       // a big window on a dense screen draws at a little less than full density
+  const ratio = sharpness * Math.min(devicePixelRatio, 2, Math.max(0.75, Math.sqrt(4.2e6 / (innerWidth * innerHeight)))); renderer.setPixelRatio(ratio); composer?.setPixelRatio(ratio); composer?.setSize(innerWidth, innerHeight);
+}
+const shadows = moving => { renderer.shadowMap.autoUpdate = false; if (moving) renderer.shadowMap.needsUpdate = true; };
+// A quiet score made as it plays: a drone, a plucked harp wandering a mode, a drum when things are tense.
+const score_ = { bus: null, next: 0, beat: 0, at: 4 };
+function pluck(t, freq, length, volume, type = 'triangle') { const o = _audio.createOscillator(), v = _audio.createGain(); o.type = type; o.frequency.value = freq; v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(volume, t + 0.012); if (type === 'sine') v.gain.linearRampToValueAtTime(0, t + length); else v.gain.exponentialRampToValueAtTime(0.0001, t + length); o.connect(v).connect(score_.bus); o.start(t); o.stop(t + length); }
+function music(root, mode, tense, on) {
+  if (!_audio || _audio.state !== 'running') return;
+  if (!score_.bus) { const bus = score_.bus = _audio.createGain(), echo = _audio.createDelay(1), back = _audio.createGain(); echo.delayTime.value = 0.42; back.gain.value = 0.34; bus.gain.value = 0; bus.connect(speakers()); bus.connect(echo); echo.connect(back).connect(echo); back.connect(speakers()); }
+  const loud = _muted || !on ? 0 : 1; if (loud !== score_.loud) { score_.loud = loud; score_.bus.gain.cancelScheduledValues(0); score_.bus.gain.setTargetAtTime(loud, _audio.currentTime, 0.25); }   // only on a change: a fade restarted every frame never rises
+  if (!loud) { score_.next = 0; return; }
+  const now = _audio.currentTime, pulse = tense ? 0.29 : 0.4; if (score_.next < now) score_.next = now + 0.05;
+  while (score_.next < now + 0.15) {
+    const t = score_.next, b = score_.beat++, note = k => root * 2 ** (Math.floor(k / mode.length) + mode[((k % mode.length) + mode.length) % mode.length] / 12), low = [0, 0, 3, 4][(b >> 4) % 4];
+    if (b % 16 === 0) { pluck(t, note(low) / 2, pulse * 17, 0.1, 'sine'); pluck(t, note(low + 4) / 2, pulse * 17, 0.045, 'sine'); }
+    if (Math.random() < (b % 4 === 0 ? 0.85 : b % 2 ? 0.22 : 0.5)) { score_.at = clamp(score_.at + Math.round((Math.random() - 0.5) * 5), 0, 11); pluck(t, note(score_.at + (b % 16 === 0 ? 0 : low % 2)), 1.3, 0.055); }
+    if (tense && b % 8 % 3 === 0) { const o = _audio.createOscillator(), v = _audio.createGain(); o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.16); v.gain.setValueAtTime(0.16, t); v.gain.exponentialRampToValueAtTime(0.0001, t + 0.2); o.connect(v).connect(score_.bus); o.start(t); o.stop(t + 0.2); }
+    score_.next += pulse;
+  }
+}
+// Draw many still parts as few: everything under a group that shares a material becomes one mesh.
+function fuse(group, keep = new Set()) {
+  group.updateMatrixWorld(true); const home = group.matrixWorld.clone().invert(), sorts = new Map(), gone = [];
+  (function walk(o) { for (const c of o.children) { if (keep.has(c)) continue; if (c.isMesh && !c.isInstancedMesh && c.visible) { const key = `${c.material.uuid}${c.castShadow}`; if (!sorts.has(key)) sorts.set(key, []); sorts.get(key).push(c); gone.push(c); } walk(c); } })(group);
+  const v = new THREE.Vector3(), n = new THREE.Vector3(), m = new THREE.Matrix4(), nm = new THREE.Matrix3(), made = [];
+  for (const meshes of sorts.values()) {
+    const total = meshes.reduce((sum, c) => sum + (c.geometry.index ?? c.geometry.attributes.position).count, 0), at_ = new Float32Array(total * 3), up = new Float32Array(total * 3), uv = new Float32Array(total * 2); let k = 0;
+    for (const c of meshes) {
+      const { position, normal, uv: tex } = c.geometry.attributes, index = c.geometry.index, count = (index ?? position).count; m.multiplyMatrices(home, c.matrixWorld); nm.getNormalMatrix(m); const flip = m.determinant() < 0;
+      for (let i = 0; i < count; i++) { const j = flip ? i - i % 3 + 2 - i % 3 : i, a = index ? index.getX(j) : j; v.fromBufferAttribute(position, a).applyMatrix4(m).toArray(at_, k * 3); n.fromBufferAttribute(normal, a).applyMatrix3(nm).normalize().toArray(up, k * 3); if (tex) { uv[k * 2] = tex.getX(a); uv[k * 2 + 1] = tex.getY(a); } k++; }
+    }
+    const e = new THREE.BufferGeometry(); e.setAttribute('position', new THREE.BufferAttribute(at_, 3)); e.setAttribute('normal', new THREE.BufferAttribute(up, 3)); e.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    const mesh = new THREE.Mesh(e, meshes[0].material); mesh.castShadow = meshes[0].castShadow; mesh.receiveShadow = true; mesh.userData.fused = true; made.push(mesh);
+  }
+  for (const c of gone) c.removeFromParent(); group.add(...made); return group;
+}
+const scrap = group => { scene.remove(group); group.traverse(o => { if (o.userData.fused) o.geometry.dispose(); }); };
+// ---- The table, the thinker and the screens, shared by the board games ----------------------------
+const { clamp, damp } = THREE.MathUtils, DARK = PALETTE.mode !== 'light';
+const mix = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
+const INK = mix(DARK ? PALETTE.background : PALETTE.foreground, '#000000', 0.45), PALE = mix(DARK ? PALETTE.foreground : PALETTE.background, '#ffffff', DARK ? 0.6 : 0.5);
+const WOOD = mix(mix(PALETTE.orange, PALETTE.yellow, 0.6), DARK ? PALETTE.background : '#ffffff', DARK ? 0.22 : 0.3);
+const matte = (color, roughness = 0.7) => new THREE.MeshStandardMaterial({ color, roughness });
+const glowing = color => new THREE.MeshBasicMaterial({ color });
+function put(parent, geometry, material, x = 0, y = 0, z = 0, shadow = true) { const m = new THREE.Mesh(geometry, material); m.position.set(x, y, z); m.castShadow = m.receiveShadow = shadow; parent.add(m); return m; }
+function canvasTexture(size, paint) { const c = document.createElement('canvas'); c.width = c.height = size; paint(c.getContext('2d'), size); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
+function grain(x, size, color, lines = 90) {
+  x.fillStyle = '#' + color.getHexString(); x.fillRect(0, 0, size, size); const dark = '#' + mix(color, '#000000', 0.45).getHexString();
+  for (let i = 0; i < lines; i++) { const y = Math.random() * size, w = 4 + Math.random() * 14; x.strokeStyle = dark; x.globalAlpha = 0.05 + Math.random() * 0.12; x.lineWidth = 0.6 + Math.random() * 2; x.beginPath(); x.moveTo(0, y); x.bezierCurveTo(size * 0.3, y + w, size * 0.6, y - w, size, y + w * 0.4); x.stroke(); } x.globalAlpha = 1;
+}
+const flames = []; let motes, cursor, clock = 0;
+function buildTable(radius) {
+  const top = mix(WOOD, DARK ? PALETTE.background : PALETTE.muted, DARK ? 0.62 : 0.35), wood = new THREE.MeshStandardMaterial({ map: canvasTexture(1024, (x, s) => { grain(x, s, top, 170); x.fillStyle = '#000'; for (let i = 1; i < 6; i++) { x.globalAlpha = 0.3; x.fillRect(0, i * s / 6, s, 2.5); } }), roughness: 0.85 });
+  const t = put(scene, new THREE.CylinderGeometry(radius, radius * 0.97, 0.5, 72), wood, 0, -0.75, 0); t.castShadow = false;
+  const rim = put(scene, new THREE.TorusGeometry(radius, 0.13, 10, 90), matte(mix(top, '#000000', 0.25)), 0, -0.6, 0); rim.rotation.x = Math.PI / 2;
+  const dust = new Float32Array(180); for (let i = 0; i < 60; i++) dust.set([(Math.random() - 0.5) * radius * 2, Math.random() * 6, (Math.random() - 0.5) * radius * 2], i * 3);
+  motes = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(dust, 3)), new THREE.PointsMaterial({ color: PALETTE.yellow, size: 0.05, transparent: true, opacity: 0.5 })); scene.add(motes);
+}
+function candle(x, z, height) {
+  put(scene, new THREE.CylinderGeometry(0.5, 0.36, 0.14, 28), matte(PALETTE.yellow, 0.35), x, -0.43, z); put(scene, new THREE.CylinderGeometry(0.2, 0.22, height, 22), matte(PALE), x, -0.36 + height / 2, z);
+  const f = put(scene, new THREE.SphereGeometry(0.1, 14, 12), glowing(mix(PALETTE.yellow, PALETTE.orange, 0.35)), x, -0.36 + height + 0.2, z, false); f.scale.y = 2; flames.push(f);
+  const l = new THREE.PointLight(PALETTE.orange, DARK ? 14 : 3, 12); l.position.set(x, height + 0.6, z); scene.add(l);
+}
+function drawTable(dt) { if (calm()) return; clock += dt; flames.forEach((f, i) => { f.scale.y = 2 + 0.25 * Math.sin(clock * 9 + i * 2) + 0.15 * Math.sin(clock * 23); f.scale.x = 1 + 0.08 * Math.sin(clock * 13 + i); }); const p = motes.geometry.attributes.position; for (let i = 0; i < 60; i++) p.setY(i, (p.getY(i) + dt * (0.08 + i % 5 * 0.02)) % 6); p.needsUpdate = true; }
+
+// Scenes play one after another and hold the rules up until they finish.
+let scenes = [];
+const step = (length, tick, end) => scenes.push({ t: 0, length, tick, end });
+function runScenes(dt) { while (scenes.length && dt > 0) { const s = scenes[0], used = Math.min(dt, s.length - s.t); s.t += used; dt -= used; s.tick?.(s.length ? s.t / s.length : 1); if (s.t < s.length - 1e-9) return; scenes.shift(); s.end?.(); if (!s.length) dt -= 1e-4; } }
+
+// The computer thinks in a thread of its own, so nothing on the table ever stutters. If it can't have one, it thinks here, briefly.
+let thread = null, asked = 0, waiting = null, answer = null;
+function ask(job, done) {
+  hush(); const id = ++asked; waiting = done; const since = performance.now(), take = result => { if (id !== asked) return; log('info', 'thought', { ms: Math.round(performance.now() - since), runs: result.runs }); const f = waiting; waiting = null; answer = { f, result, at: since + 500 }; }, here = () => setTimeout(() => { if (id === asked) take(work({ ...job, brief: true })); }, 60);
+  if (thread === null) try { thread = new Worker(URL.createObjectURL(new Blob([threadSource() + '\nonmessage = e => postMessage({ id: e.data.id, result: work(e.data.job) });'], { type: 'text/javascript' }))); } catch { thread = false; log('warn', 'no thread'); }
+  if (!thread) return here(); thread.onmessage = e => { if (e.data.id === id) take(e.data.result); }; thread.onerror = e => { e.preventDefault?.(); log('error', 'thread', { message: e.message }); thread = false; here(); }; thread.postMessage({ id, job });
+}
+function hush() { asked++; answer = null; if (waiting) { waiting = null; if (thread) { thread.terminate(); thread = null; } } }
+function hear() { if (answer && !scenes.length && performance.now() >= answer.at) { const { f, result } = answer; answer = null; f(result); } }
+
+// Choices on the title screen, remembered for next time.
+const opt = { who: 0, kind: 0, level: 1, target: 1, ...saved.get('options', {}) }, tally = saved.get('tally', {}); let fresh = false;
+function goodRow(id, names, at, act) { while ($(id).children.length < names.length) $(id).append(document.createElement('button')); names.forEach((name, n) => { const b = $(id).children[n]; b.textContent = name; b.classList.toggle('on', n === at); b.setAttribute('aria-pressed', n === at); b.onclick = () => act(n); }); }
+function choose(key, value) { opt[key] = value; saved.set('options', opt); fresh = true; reset(); sound(420 + value * 90, 0.07, 'triangle', 480 + value * 90, 0.12); }
+const tallyKey = () => `${opt.kind}-${opt.who}-${opt.level}`;
+function showChoices(waitingGame) {
+  goodRow('who', ['duel', 'pairs', 'shared'].map(k => say(k)), opt.who, n => choose('who', n)); goodRow('kinds', KINDS.map(k => say(k)), opt.kind, n => choose('kind', n)); goodRow('levels', LEVELS.map(k => say(k)), opt.level, n => choose('level', n)); goodRow('targets', TARGETS.map(n => say('target', { n })), opt.target, n => choose('target', n));
+  $('levels').hidden = opt.who === 2; $('resume').hidden = !waitingGame; $('begin').hidden = !!waitingGame; $('kind-says').textContent = say(`${KINDS[opt.kind]}Says`);
+  const t = tally[tallyKey()]; $('tally').textContent = opt.who === 2 ? say('sharedSays') : t ? say('tally', { won: t[0], lost: t[1] }) : say(`${LEVELS[opt.level]}Says`);
+}
+function screenInput(key) {
+  const who = ['Digit1', 'Digit2', 'Digit3'].indexOf(key); if (who >= 0) return choose('who', who), true;
+  if (opt.who < 2 && (key === 'ArrowLeft' || key === 'ArrowRight')) return choose('level', clamp(opt.level + (key === 'ArrowLeft' ? -1 : 1), 0, 2)), true;
+  if (key === 'g') return choose('kind', (opt.kind + 1) % 3), true; if (key === 't') return choose('target', (opt.target + 1) % 3), true;
+  if (key !== 'n') return false; saved.remove_('state'); startRound(); return true;
+}
+saved.remove_ = key => { if (!FIXED_SEED) saved.remove(key); };
+const savedGame = () => FIXED_SEED ? null : restore(saved.get('state', null));
+function finish(won, title, detail) { hush(); saved.remove_('state'); if (!g.two) { const t = tally[tallyKey()] ??= [0, 0]; t[won ? 0 : 1]++; if (!FIXED_SEED) saved.set('tally', tally); } endRound(won, { title, detail }); if (won) [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => sound(f, 0.3, 'triangle', f, 0.13), i * 110)); else sound(330, 0.5, 'triangle', 220, 0.14); }
+let heraldTimer = 0; function herald(text, seconds = 1.4) { tell(text); $('herald').textContent = text; $('herald').classList.add('show'); heraldTimer = seconds; }
+for (const [n, color] of [PALETTE.red, '#' + PALE.getHexString()].entries()) { const s = document.createElement('style'); s.textContent = `#turn[data-side="${n}"] { --side: ${color}; }`; document.head.append(s); }
+const lastPointer = new THREE.Vector2(); const pointerMoved = () => { if (lastPointer.equals(pointer)) return false; lastPointer.copy(pointer); return true; };
+addEventListener('keydown', e => { if (state === 'paused' && e.key.toLowerCase() === 'g' && !e.repeat && !e.ctrlKey && !e.metaKey) resign(); }); 
+function resign() { show('playing'); hush(); scenes = []; const loser = g.two ? g.turn : 0; if (g.two) finish(true, say('wins', { who: nameOf(1 - loser).toLocaleUpperCase(LANG) }), say('gaveUp', { who: nameOf(loser) })); else finish(false, say('resigned'), say('final', { x: g.scores[0], y: g.scores[1], rounds: say('rounds', { n: g.round }) })); }
+// ---- Dominoes ------------------------------------------------------------------------------------
+const LEVELS = ['gentle', 'even', 'hard'], EFFORT = [{ runs: 5, ms: 1500 }, { runs: 70, ms: 2000 }, { runs: 1e9, ms: 1800 }];
+function work(job) { return core.think(job, job.seed); }
+const threadSource = () => `${dominoCore}\nconst core = dominoCore();\n${work}`;
+
+let g = null, halo, tiles = [], at = 0, end = null, veil = false, told = '', heldBack = '', moving = true, ghosts = [], wantDraw = false;
+const seats = () => g.players === 4 ? ['you', 'left', 'partner', 'right'] : g.two ? ['one', 'two'] : ['you', 'computer'], nameOf = p => say(seats()[p]);
+const sideName = side => g.players === 4 ? say(side ? 'them' : 'us') : nameOf(side);
+const viewer = () => g.two ? g.turn : 0, mine = () => !!g.two || g.turn === 0;
+function shuffled() { const deck = [...Array(28).keys()]; for (let i = 27; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; } return deck; }
+
+// ---- Building ------------------------------------------------------------------------------------
+const SPOTS = [[], [[0, 0]], [[-1, -1], [1, 1]], [[-1, -1], [0, 0], [1, 1]], [[-1, -1], [1, -1], [-1, 1], [1, 1]], [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], [[-1, -1], [0, -1], [1, -1], [-1, 1], [0, 1], [1, 1]]];
+const BONE = mix(PALE, PALETTE.yellow, 0.1), css = color => '#' + color.getHexString();
+// The face of a tile: low half on the left, pips sunk into it.
+function face(t) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const x = c.getContext('2d'); x.fillStyle = css(BONE); x.fillRect(0, 0, 512, 256);
+  x.strokeStyle = css(mix(BONE, '#000000', 0.5)); x.globalAlpha = 0.05;
+  for (let i = 0; i < 26; i++) { const y = Math.random() * 256; x.lineWidth = 1 + Math.random() * 3; x.beginPath(); x.moveTo(0, y); x.bezierCurveTo(170, y + 14, 340, y - 14, 512, y + 6); x.stroke(); }
+  x.globalAlpha = 1; x.fillStyle = css(mix(BONE, '#000000', 0.45)); x.fillRect(253, 26, 6, 204);
+  const dot = (cx, cy, r, color) => { x.fillStyle = css(color); x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); };
+  core.TILES[t].forEach((n, half) => { for (const [px, py] of SPOTS[n]) { const cx = 128 + half * 256 + px * 62, cy = 128 + py * 62; dot(cx, cy, 27, mix(BONE, '#000000', 0.35)); dot(cx, cy + 2, 23, INK); } });
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; return tex;
+}
+function rounded(w, h, r) {
+  const s = new THREE.Shape(), a = w / 2, b = h / 2; s.moveTo(-a + r, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, -b + r); s.lineTo(a, b - r);
+  s.quadraticCurveTo(a, b, a - r, b); s.lineTo(-a + r, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, -b + r); s.quadraticCurveTo(-a, -b, -a + r, -b); return s;
+}
+function build() {
+  buildTable(15.5); buildGlow(0.32, 0.8); candle(-12, -7.9, 1.5); candle(12.2, -8, 1);
+  const green = mix(mix(PALETTE.green, WOOD, 0.25), DARK ? PALETTE.background : '#ffffff', DARK ? 0.66 : 0.45);
+  const cloth = canvasTexture(1024, (x, s) => { x.fillStyle = css(green); x.fillRect(0, 0, s, s); x.globalAlpha = 0.035; for (let i = 0; i < 26000; i++) { x.fillStyle = i % 2 ? '#000' : '#fff'; x.fillRect(Math.random() * s, Math.random() * s, 2, 2); } });
+  const felt = put(scene, new THREE.CylinderGeometry(13.6, 13.6, 0.06, 80), new THREE.MeshStandardMaterial({ map: cloth, roughness: 1 }), 0, -0.48, 0); felt.castShadow = false; felt.scale.z = 0.74;
+  const piping = put(scene, new THREE.TorusGeometry(13.6, 0.07, 8, 110), matte(PALETTE.yellow, 0.35), 0, -0.45, 0); piping.rotation.x = Math.PI / 2; piping.scale.y = 0.74;
+  const body = new THREE.ExtrudeGeometry(rounded(1.86, 0.9, 0.13), { depth: 0.2, bevelEnabled: true, bevelSize: 0.035, bevelThickness: 0.035, bevelSegments: 3 }); body.rotateX(-Math.PI / 2); body.translate(0, -0.1, 0);
+  const front = new THREE.ShapeGeometry(rounded(1.84, 0.88, 0.12)); front.rotateX(-Math.PI / 2);
+  const uv = front.attributes.uv, pos = front.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 1.84 + 0.5, 0.5 - pos.getZ(i) / 0.88);
+  const bone = matte(BONE, 0.38), back = matte(mix(PALETTE.accent, DARK ? '#000000' : '#ffffff', 0.35), 0.5), crest = matte(PALETTE.yellow, 0.35), diamond = new THREE.RingGeometry(0.16, 0.24, 4);
+  tiles = core.TILES.map((_, t) => {
+    const o = new THREE.Group(), lift = new THREE.Group(); o.add(lift); put(lift, body, bone);
+    put(lift, front, new THREE.MeshStandardMaterial({ map: face(t), roughness: 0.4 }), 0, 0.137, 0).castShadow = false;
+    const b = put(lift, front, back, 0, -0.137, 0), c = put(lift, diamond, crest, 0, -0.142, 0); b.rotation.x = Math.PI; c.rotation.x = Math.PI / 2; b.castShadow = c.castShadow = false;
+    o.userData = { t, lift, to: new THREE.Vector3(), turn: new THREE.Quaternion(), pop: 0 }; scene.add(o); return o;
+  });
+  const mark = new THREE.ShapeGeometry(rounded(1.9, 0.94, 0.13)); mark.rotateX(-Math.PI / 2);
+  halo = new THREE.Mesh(new THREE.ShapeGeometry(rounded(2.1, 1.14, 0.2)), glowing(PALETTE.yellow)); halo.geometry.rotateX(-Math.PI / 2); halo.visible = false;
+  ghosts = Array.from({ length: 4 }, () => { const m = new THREE.Mesh(mark, new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide })); m.visible = false; scene.add(m); return m; });
+  $('hint').onclick = askHint; $('draw').onclick = () => { wantDraw = true; };
+  $('yield').onclick = resign;
+}
+function resized() { fitCamera(27.5, 17.6, { tilt: 1.02, target: [0, 0, 0.5], margin: 0.9 }); fitPixels(); shadows(true); }
+
+// ---- Where every tile belongs --------------------------------------------------------------------
+// Tiles glide to their places by themselves, so nothing else has to move them.
+const UP = new THREE.Vector3(0, 1, 0), FLIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI);
+const lie = (dx, dz) => new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(-dz, dx));
+// Standing on its short end, facing along (dx, dz) and leaning back.
+function stand(dx, dz, lean) {
+  const out = new THREE.Vector3(dx * Math.cos(lean), Math.sin(lean), dz * Math.cos(lean)), up = new THREE.Vector3(-dx * Math.sin(lean), Math.cos(lean), -dz * Math.sin(lean));
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(up, out, new THREE.Vector3().crossVectors(up, out)));
+}
+const SHIFT = -0.7;                                        // the chain lies a little back, clear of the hand
+const handOf = p => [...g.hands[p]].sort((a, b) => core.TILES[a][0] - core.TILES[b][0] || a - b);
+function arrange(snap = false) {
+  const me = viewer(), aim = (t, x, y, z, q) => { const o = tiles[t], u = o.userData; u.to.set(x, y, z); u.turn.copy(q); if (snap) { o.position.copy(u.to); o.quaternion.copy(q); } };
+  for (const o of spots(g.tiles, g.kind === 'fives')) aim(o.t, o.x, -0.31, o.z + SHIFT, lie(o.dx, o.dz));
+  const picking = mine() && !veil && !g.done && !scenes.length && duty(g) === 'play', fits = new Set(options(g).map(m => m.t));
+  g.hands.forEach((_, p) => {
+    const seat = (p - me + g.players) % g.players, side = g.players === 4 && seat % 2, list = handOf(p), room = side ? 8.4 : 17, gap = Math.min(1.16, room / Math.max(1, list.length));
+    const near = seat === 0, seen = near ? !veil : !!g.done;
+    list.forEach((t, i) => {
+      const off = (i - (list.length - 1) / 2) * gap;
+      if (side) { const s = seat === 1 ? -1 : 1; return aim(t, s * 12.2, 0.5, off + SHIFT, seen ? lie(-s, 0) : stand(s, 0, 0.12)); }
+      const chosen = near && picking && i === at, y = near && picking ? (fits.has(t) ? 0.72 : 0.42) + (chosen ? 0.45 : 0) : 0.55;
+      aim(t, off, y, near ? 8.1 - (chosen ? 0.55 : 0) + (picking && !fits.has(t) ? 0.3 : 0) : -7.6, stand(0, seen ? 1 : -1, seen ? 0.62 : 0.12));
+    });
+  });
+  g.stock.forEach((t, i) => aim(t, 11.4 + (i % 2) * 2.05, -0.3, -3.6 + (i >> 1) * 1.02, lie(1, 0).multiply(FLIP)));
+}
+
+// ---- A match -------------------------------------------------------------------------------------
+const keep = () => { if (!FIXED_SEED) saved.set('state', pack(g)); };
+function reset() {
+  hush(); scenes = []; const old = savedGame();
+  g = (!fresh && old) || begin({ kind: KINDS[opt.kind], players: opt.who === 1 ? 4 : 2, two: opt.who === 2 ? 1 : 0, level: opt.level, target: TARGETS[opt.target] }, shuffled());
+  fresh = false; score = 0; veil = !!g.two && !g.done; $('round').hidden = true; lastPointer.copy(pointer); showChoices(old); nextTurn(); arrange(true); if (g.done) showRound();
+}
+function nextTurn() { at = 0; end = null; wantDraw = false; if (mine() && !g.done) { const fits = options(g).map(m => m.t); at = Math.max(0, handOf(g.turn).findIndex(t => fits.includes(t))); } }
+function clack(strong) { noise(0.045, 0.34 * strong, 2300); noise(0.09, 0.2 * strong, 520); sound(185, 0.06, 'triangle', 120, 0.17 * strong); }
+// Does a move, then lets the tiles settle before anyone goes on.
+function commit(move) {
+  const p = g.turn, who = nameOf(p), own = p === 0 && !g.two; if (!advance(g, move)) return;
+  if (move === 'pass') { herald(own ? say('youPass') : say('passes', { who }), 1.1); sound(196, 0.09, 'triangle', 165, 0.16); setTimeout(() => sound(165, 0.12, 'triangle', 130, 0.16), 110); }
+  if (move === 'draw') { if (!own) herald(say('draws', { who }), 0.8); noise(0.12, 0.1, 1700); }
+  if (g.two && !g.done && g.turn !== p) veil = true;
+  nextTurn(); step(move === 'draw' ? 0.32 : move === 'pass' ? 0.75 : 0.42); arrange(); keep();
+  if (move.t !== undefined) { tell(say(own ? 'youPlayed' : 'played', { who, tile: called(move.t) })); if (g.line) tell(endsNow()); }
+  const earned = g.scored; if (move.t !== undefined) step(0, null, () => { clack(core.isDouble(move.t) ? 1.25 : 1); shake = 0.05; tiles[move.t].userData.pop = 1; if (earned) { herald(say('plus', { who, n: earned }), 1.3); [659, 880, 1175].forEach((f, i) => setTimeout(() => sound(f, 0.14, 'triangle', f, 0.11), i * 60)); } });
+  step(0.14, null, () => { arrange(); if (g.done) showRound(); });
+}
+function showRound() {
+  const { winner, points, out, pair } = g.done; $('round').hidden = false; arrange();
+  $('round-title').textContent = out === null ? say('blocked') : say(out === 0 && !g.two ? 'youOut' : 'out', { who: nameOf(out) });
+  $('round-points').textContent = winner === null ? say('tie') : g.two || (winner && g.players === 2) ? say('roundPoints', { who: sideName(winner), n: points }) : say(winner ? 'theyScore' : g.players === 4 ? 'weScore' : 'youScore', { n: points });
+  tell([$('round-title').textContent, $('round-points').textContent].join('. ')); $('round-held').textContent = say('holding', { a: sideName(0), x: pair[0], b: sideName(1), y: pair[1] }); fill($('round-next'), champion(g) === null ? 'nextRound' : 'seeResult', { n: g.round + 1 });
+  if (winner === 0) sound(523, 0.3, 'triangle', 784, 0.13); else sound(262, 0.3, 'triangle', 220, 0.13);
+}
+function goOn() {
+  $('round').hidden = true; const best = champion(g);
+  if (best !== null) return finish(!!g.two || best === 0, g.two ? say('wins', { who: nameOf(best).toLocaleUpperCase(LANG) }) : say(best ? 'defeat' : 'victory'), say('final', { x: Math.max(...g.scores), y: Math.min(...g.scores), rounds: say('rounds', { n: g.round }) }));
+  g = nextRound(g, shuffled()); veil = !!g.two; keep(); nextTurn(); noise(0.5, 0.18, 1500); step(0.7, null, () => arrange()); arrange();
+}
+// What a screen reader is told: a tile by its numbers, the open ends, and where the match stands.
+const called = t => core.TILES[t].join('-'), endsNow = () => say('endsAre', { list: [...new Set(g.line.arms.map(a => a.open))].map(n => say('digit', { n })).join(', ') });
+const standing = () => [$('turn').textContent, $('scores').textContent, g.line ? endsNow() : say('noTiles'), say('holds', { list: g.hands.map((h, p) => `${nameOf(p)} ${h.length}`).join(', ') }), ...g.kind !== 'block' && g.stock.length ? [say('stock', { n: g.stock.length })] : []].join('. ');
+// The hand as buttons: arrows choose, Enter plays.
+function readOut(need) {
+  if (veil || !mine() || g.done) return mirror(say('handName'), [], 0, () => {}); const hand = handOf(g.turn);
+  mirror(say('handName'), hand.map(t => { const n = armsOf(t).length; return `${called(t)}, ${say(need === 'draw' || !n ? 'fitsNot' : n === 1 ? 'fitsOne' : 'fitsMany', { n })}`; }), at, i => { if (scenes.length || state !== 'playing' || !mine() || veil) return; if (duty(g) === 'draw') return commit('draw'); if (i !== at) { at = i; end = null; } play(); if (end !== null && !scenes.length) urge(say('whichEnd', { n: end + 1, on: armOpen(end) })); });
+}
+const armOpen = n => { const m = armsOf(handOf(g.turn)[at])[n]; return m && g.line ? g.line.arms[m.arm].open : ''; };
+const resting = () => state === 'playing' && !moving && !scenes.length;
+const think = (effort, done) => ask({ view: viewOf(g, g.turn), seed: 1 + Math.floor(random() * 1e9), ...effort }, done);
+const armsOf = t => options(g).filter(m => m.t === t);
+function askHint() {
+  if (state !== 'playing' || !mine() || veil || scenes.length || waiting || answer || duty(g) !== 'play') return;
+  think({ runs: 250, ms: 900 }, ({ move }) => { at = handOf(g.turn).indexOf(move.t); const list = armsOf(move.t); end = list.length > 1 ? list.findIndex(m => m.arm === move.arm) : null; sound(880, 0.1, 'triangle', 990, 0.1); arrange(); });
+}
+function play() {
+  const list = armsOf(handOf(g.turn)[at]); if (!list.length) { herald(say(g.must !== null ? 'tipMust' : 'noFit')); urge(say(g.must !== null ? 'tipMust' : 'noFit')); return void sound(150, 0.09, 'triangle', 110, 0.12); }
+  if (list.length === 1) return commit(list[0]); if (end !== null) return commit(list[end]); end = 0; sound(520, 0.05, 'triangle', 640, 0.1); arrange();
+}
+// Which of the marked ends the pointer is on, or -1.
+function pointedEnd() { const p = pickPlane(-0.3); let best = -1, far = 1.6; if (p) ghosts.forEach((m, i) => { const d = m.visible ? Math.hypot(m.position.x - p.x, m.position.z - p.z) : 9; if (d < far) { far = d; best = i; } }); return best; }
+function pointedTile(hand) { let o = pick(hand.map(t => tiles[t]))?.object; while (o && o.userData.t === undefined) o = o.parent; return o ? hand.indexOf(o.userData.t) : -1; }
+function update(dt) {
+  runScenes(dt); if (state !== 'playing') return; hear(); if (scenes.length || state !== 'playing') return;
+  const go = wasPressed('action'), click = wasClicked(0), moved = pointerMoved(); if (g.done) { if (go || click) goOn(); return; }
+  if (veil) { if (go || click) { veil = false; arrange(); sound(440, 0.06, 'triangle', 520, 0.1); } return; }
+  const need = duty(g); if (!mine()) { if (need !== 'play') commit(need); else if (!waiting && !answer) think(EFFORT[g.level], r => commit(r.move)); return; }
+  if (need === 'pass') return commit('pass'); if (need === 'draw') { if (go || click || wantDraw || wasPressed('draw')) commit('draw'); return; }
+  if (wasPressed('info')) return urge(standing()); if (wasPressed('hint')) return askHint(); if (wasPressed('cancel') || wasClicked(2)) { end = null; return arrange(); }
+  const hand = handOf(g.turn), list = armsOf(hand[at]), side = (wasPressed('right') || wasPressed('down') ? 1 : 0) - (wasPressed('left') || wasPressed('up') ? 1 : 0);
+  if (side) { if (end !== null) { end = (end + side + list.length) % list.length; urge(say('whichEnd', { n: end + 1, on: armOpen(end) })); } else at = (at + side + hand.length) % hand.length; sound(300, 0.025, 'triangle', 330, 0.06); return arrange(); }
+  if (moved || click) {
+    const spot = end === null ? -1 : pointedEnd(); if (spot >= 0) { end = spot; if (click) commit(list[end]); return; }
+    const over = pointedTile(hand); if (over >= 0 && (click || end === null)) { if (over !== at) { at = over; end = null; arrange(); sound(300, 0.02, 'triangle', 330, 0.04); } if (click) play(); } return;
+  }
+  if (go) play();
+}
+function draw(dt) {
+  drawTable(dt); shadows(moving); const playing = state === 'playing', idle = playing && mine() && !scenes.length && !veil && !g.done, need = duty(g), pulse = 0.5 + 0.5 * Math.sin(clock * 5); music(98, [0, 2, 3, 5, 7, 9, 10], false, playing || state === 'title');
+  moving = false;
+  if (state !== 'paused') for (const o of tiles) { const u = o.userData, d = o.position.distanceTo(u.to); if (d > 0.002 || u.pop || u.turn.angleTo(o.quaternion) > 0.004) moving = true; o.position.lerp(u.to, 1 - Math.exp(-dt * 9)); o.quaternion.slerp(u.turn, 1 - Math.exp(-dt * 11)); u.pop = Math.max(0, u.pop - dt * 4); u.lift.position.y = damp(u.lift.position.y, Math.min(1.1, d * 0.3), 14, dt); u.lift.scale.setScalar(1 + u.pop * 0.12); }
+  const held = idle && need === 'play' ? tiles[handOf(g.turn)[at]] : null; halo.visible = !!held; if (held && halo.parent !== held.userData.lift) held.userData.lift.add(halo);
+  const list = held && g.tiles.length ? armsOf(handOf(g.turn)[at]) : [];
+  ghosts.forEach((m, i) => { m.visible = i < list.length; if (!m.visible) return; const o = spots([...g.tiles, list[i]], g.kind === 'fives').at(-1); m.position.set(o.x, -0.36, o.z + SHIFT); m.rotation.y = Math.atan2(-o.dz, o.dx); m.material.opacity = end === null ? 0.4 : end === i ? 0.6 + 0.35 * pulse : 0.18; m.material.color.set(end === i ? PALETTE.yellow : PALETTE.green); });
+  document.body.classList.toggle('playing', playing); if (heraldTimer > 0 && (heraldTimer -= dt) <= 0) $('herald').classList.remove('show');
+  const text = [g.turn, at, scenes.length > 0, veil, end, need, waiting !== null, g.scores, g.stock.length, g.tiles.length, g.round, state].join('|'); if (text === told) return; told = text;
+  $('turn').hidden = !!g.done; $('turn').dataset.side = g.turn % 2; $('turn').textContent = g.two ? say('turnOf', { who: nameOf(g.turn) }) : mine() ? say('yourTurn') : say('thinks', { who: nameOf(g.turn) });
+  $('scores').textContent = say('score', { a: sideName(0), x: g.scores[0], b: sideName(1), y: g.scores[1], n: g.target });
+  const count = g.kind === 'fives' && g.line ? say('endsAdd', { n: core.ends(g.line) }) : g.kind !== 'block' && g.players === 2 ? say('stock', { n: g.stock.length }) : ''; $('count').textContent = count; $('count').hidden = !count;
+  $('foe').textContent = `${say(g.kind)}${g.two ? '' : ` · ${say(LEVELS[g.level])}`}`; $('draw').hidden = !(idle && need === 'draw'); $('hint').disabled = !(idle && need === 'play');
+  if (playing && !g.done && !scenes.length && !veil && mine() && need !== 'pass') { const now = [g.list.length, g.round].join('|'); if (now !== heldBack) { heldBack = now; tell(say(need === 'draw' ? 'tipDrawSaid' : 'yourTurn')); } }
+  readOut(need); if (veil && playing) fill($('tip'), 'veil', { who: nameOf(g.turn) }); else if (idle && need !== 'pass') fill($('tip'), need === 'draw' ? 'tipDraw' : g.must !== null ? 'tipMust' : end !== null ? 'tipArm' : g.line ? 'tipPlay' : 'tipLead'); else $('tip').textContent = '';
+}
+// =============================================================================
+// THE FRAME, PART TWO: screens, rounds and the loop. The same in every one of these games.
+// =============================================================================
+$('best').textContent = best === null ? '—' : formatScore(best);
+
+function show(next) {
+  if (state !== next) log('info', 'screen', next);
+  state = next;
+  for (const id of SCREENS) $(id).classList.toggle('show', id === next || (id === 'over' && next === 'won'));
+  _attend();
+}
+
+function startRound() {
+  reset(); log('info', 'round', { seed: FIXED_SEED });
+  _stepPressed.clear();               // the key that started the round is not its first move
+  _stepClicks.clear();
+  show('playing');
+  sound(440, 0.12, 'square', 880);
+}
+
+function endRound(won, { title, detail } = {}) {
+  if (state !== 'playing') return;
+  // A first round that scored nothing sets no best worth cheering.
+  const isBest = BEST_IS === 'lower' ? won && (best === null || score < best) : score > (best ?? 0);
+  if (isBest) { best = score; saved.set(typeof bestKey === 'function' ? bestKey() : 'best', best); $('best').textContent = formatScore(best); }
+  $('over-title').textContent = title;
+  $('over-detail').textContent = detail;
+  $('over-best').textContent = isBest ? say('newBest') : '';
+  log('info', 'ended', { won, title, score }); _keepLog();
+  show(won ? 'won' : 'over');
+}
+
+for (const line of document.querySelectorAll('.leave')) line.hidden = history.length <= 1;
+
+// The loop: keys → fixed-step simulation → draw → render. Game rules never run in draw.
+const STEP = 1 / 120, _clock = new THREE.Clock();
+let _accumulator = 0;
+
+function frame() {
+  const dt = Math.min(_clock.getDelta(), 0.1);       // a hidden window must not leap ahead
+  try { _frame(dt); } catch (error) { _failed(error); }
+}
+let _rest = 0;
+function _frame(dt) {
+  _readPad();
+
+  if (wasPressed('mute')) { _muted = !_muted; saved.set('muted', _muted); }
+  if (state === 'help') {
+    if (_pressed.size || wasClicked(0)) show(_helpFrom);
+  } else if (state === 'options') {
+    if (wasPressed('pause') || wasPressed('options')) closeOptions();
+  } else if (wasPressed('options') && state !== 'playing') {
+    openOptions();
+  } else if (wasPressed('help') && state !== 'playing') {
+    _helpFrom = state;
+    show('help');
+  } else if ((state === 'title' || state === 'over' || state === 'won') && wasPressed('pause') && history.length > 1) {
+    history.back();                                      // back to Game Vibes, which opened the game
+  } else if (state === 'title' || state === 'over' || state === 'won') {
+    const kept = typeof screenInput === 'function' && [..._pressed].some(key => screenInput(key));
+    if (!kept && (wasPressed('action') || wasClicked(0))) startRound();
+  } else if (state === 'paused') {
+    if (wasPressed('pause')) show('playing');
+    else if (wasPressed('leave') && history.length > 1) history.back();   // back to Game Vibes, mid-round
+    else if (typeof pausedInput === 'function') for (const key of _pressed) pausedInput(key);
+  } else if (wasPressed('pause')) {
+    show('paused');
+  } else {
+    _accumulator += dt;
+    for (let steps = 0; _accumulator >= STEP && steps < 12 && state === 'playing'; steps++) {
+      _inStep = true;
+      update(STEP);
+      _inStep = false;
+      _stepPressed.clear();
+      _stepClicks.clear();
+      _accumulator -= STEP;
+    }
+  }
+  if (state !== 'playing') { _accumulator = 0; _stepPressed.clear(); _stepClicks.clear(); }
+  _pressed.clear();
+  _clicks.clear();
+
+  if (typeof draw === 'function') draw(dt, _accumulator / STEP);
+  _announce(dt);
+  const points = formatScore(score); if ($('score').textContent !== points) $('score').textContent = points;
+  _sharpen(dt);
+  shake = Math.max(0, shake - dt);
+  // Nothing moves behind a still screen, so it needs few pictures; and half as many while a board only waits.
+  const still = ['paused', 'help', 'options'].includes(state), easy = typeof resting === 'function' && resting();
+  _rest += dt;
+  if (_rest < (still ? 0.1 : easy ? 0.03 : 0)) return;
+  _rest = 0;
+  const rattle = calm() ? 0 : shake, shakeX = (Math.random() - 0.5) * rattle, shakeY = (Math.random() - 0.5) * rattle;
+  camera.position.x += shakeX;
+  camera.position.y += shakeY;
+  if (composer && comfort.glow) composer.render(); else renderer.render(scene, camera);
+  camera.position.x -= shakeX;
+  camera.position.y -= shakeY;
+}
+
+build();
+if (typeof resized === 'function') resized();
+reset();
+_attend();
+renderer.setAnimationLoop(frame);
+</script>
+</body>
+</html>
