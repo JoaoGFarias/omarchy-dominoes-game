@@ -9,6 +9,14 @@ Dominoes for [Omarchy](https://omarchy.org) Game Vibes: against the computer, in
 - Two people can share the keyboard. Hands stay hidden until the next player is ready.
 - Matches to 50, 100 or 150 points, with a saved game that waits for you.
 
+## Install
+
+```bash
+omarchy games vibes install https://github.com/JoaoGFarias/omarchy-dominoes-game.git
+```
+
+It then appears in Game Vibes as **Dominoes**. To remove it: `omarchy games vibes remove dominoes`.
+
 ## Play
 
 | Key | What it does |
