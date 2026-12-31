@@ -575,15 +575,8 @@ function update(dt) {
   if (chosen) play();
 }
 
-function draw(dt) {
-  drawTable(dt);
-  shadows(moving);
-  const playing = state === 'playing';
-  const idle = playing && mine() && !scenes.length && !veil && !game.done;
-  const need = duty(game);
-  const pulse = 0.5 + 0.5 * Math.sin(clock * 5);
-  music(98, [0, 2, 3, 5, 7, 9, 10], false, playing || state === 'title');
-  moving = false;
+// Every tile glides to where it belongs.
+function moveTiles(dt) {
   if (state !== 'paused')
     for (const o of tiles) {
       const u = o.userData;
@@ -595,6 +588,10 @@ function draw(dt) {
       u.lift.position.y = damp(u.lift.position.y, Math.min(1.1, d * 0.3), 14, dt);
       u.lift.scale.setScalar(1 + u.pop * 0.12);
     }
+}
+
+// The tile that is chosen, and the places where it could go.
+function showChoice(idle, need, pulse) {
   const held = idle && need === 'play' ? tiles[handOf(game.turn)[at]] : null;
   halo.visible = !!held;
   if (held && halo.parent !== held.userData.lift) held.userData.lift.add(halo);
@@ -608,24 +605,10 @@ function draw(dt) {
     m.material.opacity = end === null ? 0.4 : end === i ? 0.6 + 0.35 * pulse : 0.18;
     m.material.color.set(end === i ? PALETTE.yellow : PALETTE.green);
   });
-  document.body.classList.toggle('playing', playing);
-  if (heraldTimer > 0 && (heraldTimer -= dt) <= 0) $('herald').classList.remove('show');
-  const text = [
-    game.turn,
-    at,
-    scenes.length > 0,
-    veil,
-    end,
-    need,
-    waiting !== null,
-    game.scores,
-    game.stock.length,
-    game.tiles.length,
-    game.round,
-    state,
-  ].join('|');
-  if (text === told) return;
-  told = text;
+}
+
+// Whose turn it is, the score, and what is left in the stock.
+function showStatus(idle, need) {
   $('turn').hidden = !!game.done;
   $('turn').dataset.side = game.turn % 2;
   $('turn').textContent = game.two
@@ -645,6 +628,10 @@ function draw(dt) {
   $('foe').textContent = `${say(game.kind)}${game.two ? '' : ` · ${say(LEVELS[game.level])}`}`;
   $('draw').hidden = !(idle && need === 'draw');
   $('hint').disabled = !(idle && need === 'play');
+}
+
+// Tells a player once that something is wanted of them.
+function sayTurn(playing) {
   if (playing && veil && !game.done && !scenes.length) {
     const now = `veil ${game.list.length} ${game.round}`;
     if (now !== heldBack) {
@@ -652,6 +639,49 @@ function draw(dt) {
       tell(handOver());
     }
   }
+}
+
+function showTip(playing, idle, need) {
+  if (veil && playing) fill($('tip'), 'veil', { who: nameOf(game.turn) });
+  else if (idle && need !== 'pass')
+    fill(
+      $('tip'),
+      need === 'draw' ? 'tipDraw' : game.must !== null ? 'tipMust' : end !== null ? 'tipArm' : game.line ? 'tipPlay' : 'tipLead',
+    );
+  else $('tip').textContent = '';
+}
+
+function draw(dt) {
+  drawTable(dt);
+  shadows(moving);
+  const playing = state === 'playing';
+  const idle = playing && mine() && !scenes.length && !veil && !game.done;
+  const need = duty(game);
+  const pulse = 0.5 + 0.5 * Math.sin(clock * 5);
+  music(98, [0, 2, 3, 5, 7, 9, 10], false, playing || state === 'title');
+  moving = false;
+  moveTiles(dt);
+  showChoice(idle, need, pulse);
+  document.body.classList.toggle('playing', playing);
+  if (heraldTimer > 0 && (heraldTimer -= dt) <= 0) $('herald').classList.remove('show');
+  const text = [
+    game.turn,
+    at,
+    scenes.length > 0,
+    veil,
+    end,
+    need,
+    waiting !== null,
+    game.scores,
+    game.stock.length,
+    game.tiles.length,
+    game.round,
+    state,
+  ].join('|');
+  if (text === told) return;
+  told = text;
+  showStatus(idle, need);
+  sayTurn(playing);
   if (playing && !game.done && !scenes.length && !veil && mine() && need !== 'pass') {
     const now = [game.list.length, game.round].join('|');
     if (now !== heldBack) {
@@ -660,11 +690,5 @@ function draw(dt) {
     }
   }
   readOut(need);
-  if (veil && playing) fill($('tip'), 'veil', { who: nameOf(game.turn) });
-  else if (idle && need !== 'pass')
-    fill(
-      $('tip'),
-      need === 'draw' ? 'tipDraw' : game.must !== null ? 'tipMust' : end !== null ? 'tipArm' : game.line ? 'tipPlay' : 'tipLead',
-    );
-  else $('tip').textContent = '';
+  showTip(playing, idle, need);
 }
