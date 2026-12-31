@@ -65,5 +65,17 @@ function finish(won, title, detail) { hush(); saved.remove_('state'); if (!g.two
 let heraldTimer = 0; function herald(text, seconds = 1.4) { tell(text); $('herald').textContent = text; $('herald').classList.add('show'); heraldTimer = seconds; }
 for (const [n, color] of [PALETTE.red, '#' + PALE.getHexString()].entries()) { const s = document.createElement('style'); s.textContent = `#turn[data-side="${n}"] { --side: ${color}; }`; document.head.append(s); }
 const lastPointer = new THREE.Vector2(); const pointerMoved = () => { if (lastPointer.equals(pointer)) return false; lastPointer.copy(pointer); return true; };
-addEventListener('keydown', e => { if (state === 'paused' && e.key.toLowerCase() === 'g' && !e.repeat && !e.ctrlKey && !e.metaKey) resign(); }); 
+addEventListener('keydown', e => { if (state === 'paused' && e.key.toLowerCase() === 'g' && !e.repeat && !e.ctrlKey && !e.metaKey) giveUp(); }); 
+// Giving up takes a second press, at least 0.4 s after the first. 5 seconds, or leaving the pause screen, takes the
+// question back. A held key or button counts for nothing.
+let givingUp = null;
+function takeBack() { if (!givingUp) return; clearTimeout(givingUp.timer); givingUp = null; fill($('yield'), 'giveUp'); }
+function sureToGiveUp() {
+  if (!givingUp) { givingUp = { at: performance.now(), timer: setTimeout(takeBack, 5000) }; fill($('yield'), 'giveUpSure'); urge(spoken('giveUpSure')); return false; }
+  if (performance.now() - givingUp.at < 400) return false;
+  takeBack(); return true;
+}
+new MutationObserver(() => $('paused').classList.contains('show') || takeBack()).observe($('paused'), { attributeFilter: ['class'] });
+$('yield').addEventListener('keydown', e => { if (e.repeat) e.preventDefault(); });
+function giveUp() { if (sureToGiveUp()) resign(); }
 function resign() { show('playing'); hush(); scenes = []; const loser = g.two ? g.turn : 0; if (g.two) finish(true, say('wins', { who: nameOf(1 - loser).toLocaleUpperCase(LANG) }), say('gaveUp', { who: nameOf(loser) })); else finish(false, say('resigned'), say('final', { x: g.scores[0], y: g.scores[1], rounds: say('rounds', { n: g.round }) })); }

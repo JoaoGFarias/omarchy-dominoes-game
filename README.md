@@ -26,7 +26,7 @@ It then appears in Game Vibes as **Dominoes**. To remove it: `omarchy games vibe
 | C | Draw a tile |
 | H | Suggest a tile |
 | X | Choose another tile |
-| G | Give up, when paused |
+| G | Give up, when paused (press twice) |
 | I | Read out where things stand |
 | O | Options, when paused or on the title |
 | Esc or P | Pause, resume, or go back to the list |

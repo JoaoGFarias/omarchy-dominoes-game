@@ -2,7 +2,7 @@ async () => { const wait = ms => new Promise(r => setTimeout(r, ms)); for (let i
   const errs = [], out = {}, $ = id => document.getElementById(id), key = (k, c = k) => { window.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: c, bubbles: true })); window.dispatchEvent(new KeyboardEvent('keyup', { key: k, code: c, bubbles: true })); };
   addEventListener('error', e => errs.push(e.message)); const until = async f => { for (let i = 0; i < 200 && !f(); i++) await wait(25); return !!f(); };
   out.offered = !$('resume').hidden; key(' ', 'Space'); await until(() => T.state === 'playing'); out.resumed = JSON.stringify([T.g.list, T.g.deck]) === localStorage.getItem('probe');
-  key('Escape'); await until(() => T.state === 'paused'); $('yield').click(); await wait(100); out.gaveUp = T.state !== 'playing';
+  key('Escape'); await until(() => T.state === 'paused'); const before = $('yield').textContent; $('yield').click(); $('yield').click(); await wait(450); out.asks = T.state === 'paused' && $('yield').textContent !== before; $('yield').click(); await wait(100); out.gaveUp = T.state !== 'playing';
   const ends = [], t0 = Date.now(); let rounds = 0;              // whole matches of every kind, all hands played by the test, every tile drawn
   // Whoever can't play passes by themselves, so the veil may be back before anyone looks: the game's state tells.
   // A press that changes nothing for 200 looks means stuck. Slowness alone doesn't: a busy computer once took 50 seconds over these.

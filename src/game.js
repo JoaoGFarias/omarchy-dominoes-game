@@ -47,7 +47,7 @@ function build() {
   halo = new THREE.Mesh(new THREE.ShapeGeometry(rounded(2.1, 1.14, 0.2)), glowing(PALETTE.yellow)); halo.geometry.rotateX(-Math.PI / 2); halo.visible = false;
   ghosts = Array.from({ length: 4 }, () => { const m = new THREE.Mesh(mark, new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide })); m.visible = false; scene.add(m); return m; });
   $('hint').onclick = askHint; $('draw').onclick = () => { wantDraw = true; };
-  $('yield').onclick = resign;
+  $('yield').onclick = giveUp;
 }
 function resized() { fitCamera(27.5, 17.6, { tilt: 1.02, target: [0, 0, 0.5], margin: Math.min(0.9, 1 - 62 / innerHeight) }); fitPixels(); shadows(true); }
 
