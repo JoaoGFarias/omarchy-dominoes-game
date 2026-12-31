@@ -9,6 +9,8 @@ Dominoes for [Omarchy](https://omarchy.org) Game Vibes: against the computer, in
 - Two people can share the keyboard. Hands stay hidden until the next player is ready.
 - Matches to 50, 100 or 150 points, with a saved game that waits for you.
 
+The [story](docs/STORY.md) and the [walkthrough](docs/WALKTHROUGH.md) give everything away. [TECHNICAL.md](docs/TECHNICAL.md) says how it is built.
+
 ## Install
 
 ```bash
