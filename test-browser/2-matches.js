@@ -77,4 +77,4 @@ async () => {
     ends,
     errs: errs.slice(0, 5),
   });
-};
+}

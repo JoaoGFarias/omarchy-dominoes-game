@@ -148,4 +148,4 @@ async () => {
   key('1', 'Digit1');
   await wait(60);
   return JSON.stringify({ ok: !errs.length && Object.values(out).every(Boolean), out, lang: document.documentElement.lang, errs });
-};
+}
