@@ -277,7 +277,7 @@ const savedGame = () => (FIXED_SEED ? null : restore(saved.get('state', null)));
 function finish(won, title, detail) {
   hush();
   saved.remove_('state');
-  if (!g.two) {
+  if (!game.two) {
     const t = (tally[tallyKey()] ??= [0, 0]);
     t[won ? 0 : 1]++;
     if (!FIXED_SEED) saved.set('tally', tally);
@@ -347,7 +347,7 @@ function resign() {
   show('playing');
   hush();
   scenes = [];
-  const loser = g.two ? g.turn : 0;
-  if (g.two) finish(true, say('wins', { who: nameOf(1 - loser).toLocaleUpperCase(LANG) }), say('gaveUp', { who: nameOf(loser) }));
-  else finish(false, say('resigned'), say('final', { x: g.scores[0], y: g.scores[1], rounds: say('rounds', { n: g.round }) }));
+  const loser = game.two ? game.turn : 0;
+  if (game.two) finish(true, say('wins', { who: nameOf(1 - loser).toLocaleUpperCase(LANG) }), say('gaveUp', { who: nameOf(loser) }));
+  else finish(false, say('resigned'), say('final', { x: game.scores[0], y: game.scores[1], rounds: say('rounds', { n: game.round }) }));
 }

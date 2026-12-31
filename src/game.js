@@ -11,7 +11,7 @@ function work(job) {
 
 const threadSource = () => `${dominoCore}\nconst core = dominoCore();\n${work}`;
 
-let g = null;
+let game = null;
 let halo;
 let tiles = [];
 let at = 0;
@@ -22,11 +22,11 @@ let heldBack = '';
 let moving = true;
 let ghosts = [];
 let wantDraw = false;
-const seats = () => (g.players === 4 ? ['you', 'left', 'partner', 'right'] : g.two ? ['one', 'two'] : ['you', 'computer']);
+const seats = () => (game.players === 4 ? ['you', 'left', 'partner', 'right'] : game.two ? ['one', 'two'] : ['you', 'computer']);
 const nameOf = p => say(seats()[p]);
-const sideName = side => (g.players === 4 ? say(side ? 'them' : 'us') : nameOf(side));
-const viewer = () => (g.two ? g.turn : 0);
-const mine = () => !!g.two || g.turn === 0;
+const sideName = side => (game.players === 4 ? say(side ? 'them' : 'us') : nameOf(side));
+const viewer = () => (game.two ? game.turn : 0);
+const mine = () => !!game.two || game.turn === 0;
 function shuffled() {
   const deck = [...Array(28).keys()];
   for (let i = 27; i > 0; i--) {
@@ -74,33 +74,33 @@ const SPOTS = [
 const BONE = mix(PALE, PALETTE.yellow, 0.1);
 const css = color => '#' + color.getHexString();
 // The face of a tile: low half on the left, pips sunk into it.
-function face(t) {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
-  const x = c.getContext('2d');
-  x.fillStyle = css(BONE);
-  x.fillRect(0, 0, 512, 256);
-  x.strokeStyle = css(mix(BONE, '#000000', 0.5));
-  x.globalAlpha = 0.05;
+function face(tile) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ink = canvas.getContext('2d');
+  ink.fillStyle = css(BONE);
+  ink.fillRect(0, 0, 512, 256);
+  ink.strokeStyle = css(mix(BONE, '#000000', 0.5));
+  ink.globalAlpha = 0.05;
   for (let i = 0; i < 26; i++) {
     const y = Math.random() * 256;
-    x.lineWidth = 1 + Math.random() * 3;
-    x.beginPath();
-    x.moveTo(0, y);
-    x.bezierCurveTo(170, y + 14, 340, y - 14, 512, y + 6);
-    x.stroke();
+    ink.lineWidth = 1 + Math.random() * 3;
+    ink.beginPath();
+    ink.moveTo(0, y);
+    ink.bezierCurveTo(170, y + 14, 340, y - 14, 512, y + 6);
+    ink.stroke();
   }
-  x.globalAlpha = 1;
-  x.fillStyle = css(mix(BONE, '#000000', 0.45));
-  x.fillRect(253, 26, 6, 204);
+  ink.globalAlpha = 1;
+  ink.fillStyle = css(mix(BONE, '#000000', 0.45));
+  ink.fillRect(253, 26, 6, 204);
   const dot = (cx, cy, r, color) => {
-    x.fillStyle = css(color);
-    x.beginPath();
-    x.arc(cx, cy, r, 0, 7);
-    x.fill();
+    ink.fillStyle = css(color);
+    ink.beginPath();
+    ink.arc(cx, cy, r, 0, 7);
+    ink.fill();
   };
-  core.TILES[t].forEach((n, half) => {
+  core.TILES[tile].forEach((n, half) => {
     for (const [px, py] of SPOTS[n]) {
       const cx = 128 + half * 256 + px * 62;
       const cy = 128 + py * 62;
@@ -108,7 +108,7 @@ function face(t) {
       dot(cx, cy + 2, 23, INK);
     }
   });
-  const tex = new THREE.CanvasTexture(c);
+  const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
@@ -228,7 +228,7 @@ function stand(dx, dz, lean) {
 }
 
 const SHIFT = -0.7; // the chain lies a little back, clear of the hand
-const handOf = p => [...g.hands[p]].sort((a, b) => core.TILES[a][0] - core.TILES[b][0] || a - b);
+const handOf = p => [...game.hands[p]].sort((a, b) => core.TILES[a][0] - core.TILES[b][0] || a - b);
 function arrange(snap = false) {
   const me = viewer();
   const aim = (t, x, y, z, q) => {
@@ -241,17 +241,17 @@ function arrange(snap = false) {
       o.quaternion.copy(q);
     }
   };
-  for (const o of spots(g.tiles, g.kind === 'fives')) aim(o.t, o.x, -0.31, o.z + SHIFT, lie(o.dx, o.dz));
-  const picking = mine() && !veil && !g.done && !scenes.length && duty(g) === 'play';
-  const fits = new Set(options(g).map(m => m.t));
-  g.hands.forEach((_, p) => {
-    const seat = (p - me + g.players) % g.players;
-    const side = g.players === 4 && seat % 2;
+  for (const o of spots(game.tiles, game.kind === 'fives')) aim(o.t, o.x, -0.31, o.z + SHIFT, lie(o.dx, o.dz));
+  const picking = mine() && !veil && !game.done && !scenes.length && duty(game) === 'play';
+  const fits = new Set(options(game).map(m => m.t));
+  game.hands.forEach((_, p) => {
+    const seat = (p - me + game.players) % game.players;
+    const side = game.players === 4 && seat % 2;
     const list = handOf(p);
     const room = side ? 8.4 : 17;
     const gap = Math.min(1.16, room / Math.max(1, list.length));
     const near = seat === 0;
-    const seen = near ? !veil : !!g.done;
+    const seen = near ? !veil : !!game.done;
     list.forEach((t, i) => {
       const off = (i - (list.length - 1) / 2) * gap;
       if (side) {
@@ -269,19 +269,19 @@ function arrange(snap = false) {
       );
     });
   });
-  g.stock.forEach((t, i) => aim(t, 11.4 + (i % 2) * 2.05, -0.3, -3.6 + (i >> 1) * 1.02, lie(1, 0).multiply(FLIP)));
+  game.stock.forEach((t, i) => aim(t, 11.4 + (i % 2) * 2.05, -0.3, -3.6 + (i >> 1) * 1.02, lie(1, 0).multiply(FLIP)));
 }
 
 // ---- A match -------------------------------------------------------------------------------------
 const keep = () => {
-  if (!FIXED_SEED) saved.set('state', pack(g));
+  if (!FIXED_SEED) saved.set('state', pack(game));
 };
 
 function reset() {
   hush();
   scenes = [];
   const old = savedGame();
-  g =
+  game =
     (!fresh && old) ||
     begin(
       { kind: KINDS[opt.kind], players: opt.who === 1 ? 4 : 2, two: opt.who === 2 ? 1 : 0, level: opt.level, target: TARGETS[opt.target] },
@@ -289,24 +289,24 @@ function reset() {
     );
   fresh = false;
   score = 0;
-  veil = !!g.two && !g.done;
+  veil = !!game.two && !game.done;
   $('round').hidden = true;
   lastPointer.copy(pointer);
   showChoices(old);
   nextTurn();
   arrange(true);
-  if (g.done) showRound();
+  if (game.done) showRound();
 }
 
 function nextTurn() {
   at = 0;
   end = null;
   wantDraw = false;
-  if (mine() && !g.done) {
-    const fits = options(g).map(m => m.t);
+  if (mine() && !game.done) {
+    const fits = options(game).map(m => m.t);
     at = Math.max(
       0,
-      handOf(g.turn).findIndex(t => fits.includes(t)),
+      handOf(game.turn).findIndex(t => fits.includes(t)),
     );
   }
 }
@@ -319,10 +319,10 @@ function clack(strong) {
 
 // Does a move, then lets the tiles settle before anyone goes on.
 function commit(move) {
-  const p = g.turn;
+  const p = game.turn;
   const who = nameOf(p);
-  const own = p === 0 && !g.two;
-  if (!advance(g, move)) return;
+  const own = p === 0 && !game.two;
+  if (!advance(game, move)) return;
   if (move === 'pass') {
     herald(own ? say('youPass') : say('passes', { who }), 1.1);
     sound(196, 0.09, 'triangle', 165, 0.16);
@@ -332,16 +332,16 @@ function commit(move) {
     if (!own) herald(say('draws', { who }), 0.8);
     noise(0.12, 0.1, 1700);
   }
-  if (g.two && !g.done && g.turn !== p) veil = true;
+  if (game.two && !game.done && game.turn !== p) veil = true;
   nextTurn();
   step(move === 'draw' ? 0.32 : move === 'pass' ? 0.75 : 0.42);
   arrange();
   keep();
   if (move.t !== undefined) {
     tell(say(own ? 'youPlayed' : 'played', { who, tile: called(move.t) }));
-    if (g.line) tell(endsNow());
+    if (game.line) tell(endsNow());
   }
-  const earned = g.scored;
+  const earned = game.scored;
   if (move.t !== undefined)
     step(0, null, () => {
       clack(core.isDouble(move.t) ? 1.25 : 1);
@@ -354,23 +354,23 @@ function commit(move) {
     });
   step(0.14, null, () => {
     arrange();
-    if (g.done) showRound();
+    if (game.done) showRound();
   });
 }
 
 function showRound() {
-  const { winner, points, out, pair } = g.done;
+  const { winner, points, out, pair } = game.done;
   $('round').hidden = false;
   arrange();
-  $('round-title').textContent = out === null ? say('blocked') : say(out === 0 && !g.two ? 'youOut' : 'out', { who: nameOf(out) });
+  $('round-title').textContent = out === null ? say('blocked') : say(out === 0 && !game.two ? 'youOut' : 'out', { who: nameOf(out) });
   $('round-points').textContent =
     winner === null
       ? say('tie')
-      : g.two || (winner && g.players === 2)
+      : game.two || (winner && game.players === 2)
         ? say('roundPoints', { who: sideName(winner), n: points })
-        : say(winner ? 'theyScore' : g.players === 4 ? 'weScore' : 'youScore', { n: points });
+        : say(winner ? 'theyScore' : game.players === 4 ? 'weScore' : 'youScore', { n: points });
   $('round-held').textContent = say('holding', { a: sideName(0), x: pair[0], b: sideName(1), y: pair[1] });
-  fill($('round-next'), champion(g) === null ? 'nextRound' : 'seeResult', { n: g.round + 1 });
+  fill($('round-next'), champion(game) === null ? 'nextRound' : 'seeResult', { n: game.round + 1 });
   tell(result());
   if (winner === 0) sound(523, 0.3, 'triangle', 784, 0.13);
   else sound(262, 0.3, 'triangle', 220, 0.13);
@@ -383,15 +383,15 @@ const result = () =>
   );
 function goOn() {
   $('round').hidden = true;
-  const best = champion(g);
+  const best = champion(game);
   if (best !== null)
     return finish(
-      !!g.two || best === 0,
-      g.two ? say('wins', { who: nameOf(best).toLocaleUpperCase(LANG) }) : say(best ? 'defeat' : 'victory'),
-      say('final', { x: Math.max(...g.scores), y: Math.min(...g.scores), rounds: say('rounds', { n: g.round }) }),
+      !!game.two || best === 0,
+      game.two ? say('wins', { who: nameOf(best).toLocaleUpperCase(LANG) }) : say(best ? 'defeat' : 'victory'),
+      say('final', { x: Math.max(...game.scores), y: Math.min(...game.scores), rounds: say('rounds', { n: game.round }) }),
     );
-  g = nextRound(g, shuffled());
-  veil = !!g.two;
+  game = nextRound(game, shuffled());
+  veil = !!game.two;
   keep();
   nextTurn();
   noise(0.5, 0.18, 1500);
@@ -404,7 +404,7 @@ const called = t => core.TILES[t].join('-');
 const endsNow = () =>
   say('endsAre', {
     list: listed(
-      [...new Set(g.line.arms.map(a => a.open))].map(n => say('digit', { n })),
+      [...new Set(game.line.arms.map(a => a.open))].map(n => say('digit', { n })),
       LANG,
     ),
   });
@@ -413,21 +413,21 @@ const standing = () =>
     [
       $('turn').textContent,
       $('scores').textContent,
-      g.line ? endsNow() : say('noTiles'),
+      game.line ? endsNow() : say('noTiles'),
       say('holds', {
         list: listed(
-          g.hands.map((h, p) => `${nameOf(p)} ${h.length}`),
+          game.hands.map((h, p) => `${nameOf(p)} ${h.length}`),
           LANG,
         ),
       }),
-      ...(g.kind !== 'block' && g.stock.length ? [say('stock', { n: g.stock.length })] : []),
+      ...(game.kind !== 'block' && game.stock.length ? [say('stock', { n: game.stock.length })] : []),
     ],
     LANG,
   );
 // The hand as buttons: arrows choose, Enter plays.
 function readOut(need) {
-  if (veil || !mine() || g.done) return mirror(say('handName'), [], 0, () => {});
-  const hand = handOf(g.turn);
+  if (veil || !mine() || game.done) return mirror(say('handName'), [], 0, () => {});
+  const hand = handOf(game.turn);
   mirror(
     say('handName'),
     hand.map(t => {
@@ -437,7 +437,7 @@ function readOut(need) {
     at,
     i => {
       if (scenes.length || state !== 'playing' || !mine() || veil) return;
-      if (duty(g) === 'draw') return commit('draw');
+      if (duty(game) === 'draw') return commit('draw');
       if (i !== at) {
         at = i;
         end = null;
@@ -448,19 +448,19 @@ function readOut(need) {
   );
 }
 
-const handOver = () => spoken('veil', { who: nameOf(g.turn) });
+const handOver = () => spoken('veil', { who: nameOf(game.turn) });
 const armOpen = n => {
-  const m = armsOf(handOf(g.turn)[at])[n];
-  return m && g.line ? g.line.arms[m.arm].open : '';
+  const m = armsOf(handOf(game.turn)[at])[n];
+  return m && game.line ? game.line.arms[m.arm].open : '';
 };
 
 const resting = () => state === 'playing' && !moving && !scenes.length;
-const think = (effort, done) => ask({ view: viewOf(g, g.turn), seed: 1 + Math.floor(random() * 1e9), ...effort }, done);
-const armsOf = t => options(g).filter(m => m.t === t);
+const think = (effort, done) => ask({ view: viewOf(game, game.turn), seed: 1 + Math.floor(random() * 1e9), ...effort }, done);
+const armsOf = t => options(game).filter(m => m.t === t);
 function askHint() {
-  if (state !== 'playing' || !mine() || veil || scenes.length || waiting || answer || duty(g) !== 'play') return;
+  if (state !== 'playing' || !mine() || veil || scenes.length || waiting || answer || duty(game) !== 'play') return;
   think({ runs: 250, ms: 900 }, ({ move }) => {
-    at = handOf(g.turn).indexOf(move.t);
+    at = handOf(game.turn).indexOf(move.t);
     const list = armsOf(move.t);
     end = list.length > 1 ? list.findIndex(m => m.arm === move.arm) : null;
     sound(880, 0.1, 'triangle', 990, 0.1);
@@ -469,10 +469,10 @@ function askHint() {
 }
 
 function play() {
-  const list = armsOf(handOf(g.turn)[at]);
+  const list = armsOf(handOf(game.turn)[at]);
   if (!list.length) {
-    herald(say(g.must !== null ? 'tipMust' : 'noFit'));
-    urge(say(g.must !== null ? 'tipMust' : 'noFit'));
+    herald(say(game.must !== null ? 'tipMust' : 'noFit'));
+    urge(say(game.must !== null ? 'tipMust' : 'noFit'));
     return void sound(150, 0.09, 'triangle', 110, 0.12);
   }
   if (list.length === 1) return commit(list[0]);
@@ -507,34 +507,34 @@ function pointedTile(hand) {
 function update(dt) {
   runScenes(dt);
   if (state !== 'playing') return;
-  if (wasPressed('info')) urge(g.done && !$('round').hidden ? result() : veil ? handOver() : standing());
+  if (wasPressed('info')) urge(game.done && !$('round').hidden ? result() : veil ? handOver() : standing());
   hear();
   if (scenes.length || state !== 'playing') return;
-  const go = wasPressed('action');
+  const chosen = wasPressed('action');
   const click = wasClicked(0);
   const moved = pointerMoved();
-  if (g.done) {
-    if (go || click) goOn();
+  if (game.done) {
+    if (chosen || click) goOn();
     return;
   }
   if (veil) {
-    if (go || click) {
+    if (chosen || click) {
       veil = false;
       arrange();
       sound(440, 0.06, 'triangle', 520, 0.1);
     }
     return;
   }
-  const need = duty(g);
+  const need = duty(game);
   if (!mine()) {
     if (need !== 'play') commit(need);
-    else if (!waiting && !answer) think(EFFORT[g.level], r => commit(r.move));
+    else if (!waiting && !answer) think(EFFORT[game.level], r => commit(r.move));
     return;
   }
   if (need === 'pass') return commit('pass');
   if (need === 'draw') {
     if (wasPressed('hint')) urge(say('tipDrawSaid'));
-    if (go || click || wantDraw || wasPressed('draw')) commit('draw');
+    if (chosen || click || wantDraw || wasPressed('draw')) commit('draw');
     return;
   }
   if (wasPressed('hint')) return askHint();
@@ -542,7 +542,7 @@ function update(dt) {
     end = null;
     return arrange();
   }
-  const hand = handOf(g.turn);
+  const hand = handOf(game.turn);
   const list = armsOf(hand[at]);
   const side = (wasPressed('right') || wasPressed('down') ? 1 : 0) - (wasPressed('left') || wasPressed('up') ? 1 : 0);
   if (side) {
@@ -572,15 +572,15 @@ function update(dt) {
     }
     return;
   }
-  if (go) play();
+  if (chosen) play();
 }
 
 function draw(dt) {
   drawTable(dt);
   shadows(moving);
   const playing = state === 'playing';
-  const idle = playing && mine() && !scenes.length && !veil && !g.done;
-  const need = duty(g);
+  const idle = playing && mine() && !scenes.length && !veil && !game.done;
+  const need = duty(game);
   const pulse = 0.5 + 0.5 * Math.sin(clock * 5);
   music(98, [0, 2, 3, 5, 7, 9, 10], false, playing || state === 'title');
   moving = false;
@@ -595,14 +595,14 @@ function draw(dt) {
       u.lift.position.y = damp(u.lift.position.y, Math.min(1.1, d * 0.3), 14, dt);
       u.lift.scale.setScalar(1 + u.pop * 0.12);
     }
-  const held = idle && need === 'play' ? tiles[handOf(g.turn)[at]] : null;
+  const held = idle && need === 'play' ? tiles[handOf(game.turn)[at]] : null;
   halo.visible = !!held;
   if (held && halo.parent !== held.userData.lift) held.userData.lift.add(halo);
-  const list = held && g.tiles.length ? armsOf(handOf(g.turn)[at]) : [];
+  const list = held && game.tiles.length ? armsOf(handOf(game.turn)[at]) : [];
   ghosts.forEach((m, i) => {
     m.visible = i < list.length;
     if (!m.visible) return;
-    const o = spots([...g.tiles, list[i]], g.kind === 'fives').at(-1);
+    const o = spots([...game.tiles, list[i]], game.kind === 'fives').at(-1);
     m.position.set(o.x, -0.36, o.z + SHIFT);
     m.rotation.y = Math.atan2(-o.dz, o.dx);
     m.material.opacity = end === null ? 0.4 : end === i ? 0.6 + 0.35 * pulse : 0.18;
@@ -611,57 +611,60 @@ function draw(dt) {
   document.body.classList.toggle('playing', playing);
   if (heraldTimer > 0 && (heraldTimer -= dt) <= 0) $('herald').classList.remove('show');
   const text = [
-    g.turn,
+    game.turn,
     at,
     scenes.length > 0,
     veil,
     end,
     need,
     waiting !== null,
-    g.scores,
-    g.stock.length,
-    g.tiles.length,
-    g.round,
+    game.scores,
+    game.stock.length,
+    game.tiles.length,
+    game.round,
     state,
   ].join('|');
   if (text === told) return;
   told = text;
-  $('turn').hidden = !!g.done;
-  $('turn').dataset.side = g.turn % 2;
-  $('turn').textContent = g.two
-    ? say('turnOf', { who: nameOf(g.turn) })
+  $('turn').hidden = !!game.done;
+  $('turn').dataset.side = game.turn % 2;
+  $('turn').textContent = game.two
+    ? say('turnOf', { who: nameOf(game.turn) })
     : mine()
       ? say('yourTurn')
-      : say('thinks', { who: nameOf(g.turn) });
-  $('scores').textContent = say('score', { a: sideName(0), x: g.scores[0], b: sideName(1), y: g.scores[1], n: g.target });
+      : say('thinks', { who: nameOf(game.turn) });
+  $('scores').textContent = say('score', { a: sideName(0), x: game.scores[0], b: sideName(1), y: game.scores[1], n: game.target });
   const count =
-    g.kind === 'fives' && g.line
-      ? say('endsAdd', { n: core.ends(g.line) })
-      : g.kind !== 'block' && g.players === 2
-        ? say('stock', { n: g.stock.length })
+    game.kind === 'fives' && game.line
+      ? say('endsAdd', { n: core.ends(game.line) })
+      : game.kind !== 'block' && game.players === 2
+        ? say('stock', { n: game.stock.length })
         : '';
   $('count').textContent = count;
   $('count').hidden = !count;
-  $('foe').textContent = `${say(g.kind)}${g.two ? '' : ` · ${say(LEVELS[g.level])}`}`;
+  $('foe').textContent = `${say(game.kind)}${game.two ? '' : ` · ${say(LEVELS[game.level])}`}`;
   $('draw').hidden = !(idle && need === 'draw');
   $('hint').disabled = !(idle && need === 'play');
-  if (playing && veil && !g.done && !scenes.length) {
-    const now = `veil ${g.list.length} ${g.round}`;
+  if (playing && veil && !game.done && !scenes.length) {
+    const now = `veil ${game.list.length} ${game.round}`;
     if (now !== heldBack) {
       heldBack = now;
       tell(handOver());
     }
   }
-  if (playing && !g.done && !scenes.length && !veil && mine() && need !== 'pass') {
-    const now = [g.list.length, g.round].join('|');
+  if (playing && !game.done && !scenes.length && !veil && mine() && need !== 'pass') {
+    const now = [game.list.length, game.round].join('|');
     if (now !== heldBack) {
       heldBack = now;
       tell(say(need === 'draw' ? 'tipDrawSaid' : 'yourTurn'));
     }
   }
   readOut(need);
-  if (veil && playing) fill($('tip'), 'veil', { who: nameOf(g.turn) });
+  if (veil && playing) fill($('tip'), 'veil', { who: nameOf(game.turn) });
   else if (idle && need !== 'pass')
-    fill($('tip'), need === 'draw' ? 'tipDraw' : g.must !== null ? 'tipMust' : end !== null ? 'tipArm' : g.line ? 'tipPlay' : 'tipLead');
+    fill(
+      $('tip'),
+      need === 'draw' ? 'tipDraw' : game.must !== null ? 'tipMust' : end !== null ? 'tipArm' : game.line ? 'tipPlay' : 'tipLead',
+    );
   else $('tip').textContent = '';
 }

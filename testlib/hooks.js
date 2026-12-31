@@ -7,7 +7,7 @@ window.T = {
     for (let i = 0; i < n && state === 'playing'; i++) update(1 / 120);
   },
   get g() {
-    return g;
+    return game;
   },
   get state() {
     return state;
@@ -37,7 +37,7 @@ window.T = {
   low: () => {
     const v = new THREE.Vector3();
     return Math.max(
-      ...g.hands[viewer()].flatMap(t => {
+      ...game.hands[viewer()].flatMap(t => {
         const b = new THREE.Box3().setFromObject(tiles[t]);
         return [b.min, b.max].flatMap(a => [b.min, b.max].map(c => ((1 - v.set(a.x, c.y, b.max.z).project(camera).y) * innerHeight) / 2));
       }),

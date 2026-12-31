@@ -56,12 +56,12 @@ export function dominoCore(now = Date.now) {
   const fives = line => (ends(line) % 5 === 0 ? ends(line) : 0);
 
   // Random numbers from a seed, so the same seed always thinks the same thoughts.
-  let s = 1;
+  let dice = 1;
   const rnd = n => {
-    s ^= s << 13;
-    s ^= s >>> 17;
-    s ^= s << 5;
-    return (s >>> 0) % n;
+    dice ^= dice << 13;
+    dice ^= dice >>> 17;
+    dice ^= dice << 5;
+    return (dice >>> 0) % n;
   };
   function shuffle(list) {
     for (let i = list.length - 1; i > 0; i--) {
@@ -143,7 +143,7 @@ export function dominoCore(now = Date.now) {
   // The computer's move, from what it can see: its own hand, the table, and what the others have shown.
   // It deals out the hidden tiles over and over, plays each deal to the end, and keeps to what does best.
   function think({ view, runs, ms }, seed) {
-    s = seed;
+    dice = seed;
     const list = moves(view.line, view.hand).map(m => ({ m, n: 0, sum: 0 }));
     const sign = view.me % 2 ? -1 : 1;
     const end = now() + ms;
@@ -178,7 +178,7 @@ export function dominoCore(now = Date.now) {
     think,
     shuffle,
     reseed: seed => {
-      s = seed;
+      dice = seed;
     },
   };
 }
@@ -196,25 +196,25 @@ export function begin(meta, deck) {
   return deal({ ...meta, scores: [0, 0], round: 1, leader: null }, deck);
 }
 
-export function deal(n, deck) {
-  const hands = Array.from({ length: n.players }, (_, p) => deck.slice(p * HAND, (p + 1) * HAND));
+export function deal(before, deck) {
+  const hands = Array.from({ length: before.players }, (_, p) => deck.slice(p * HAND, (p + 1) * HAND));
   const round = {
-    ...n,
+    ...before,
     deck,
     list: [],
     hands,
-    stock: deck.slice(n.players * HAND),
+    stock: deck.slice(before.players * HAND),
     line: null,
     passes: 0,
     lacks: hands.map(() => []),
     drawn: 0,
     done: null,
     tiles: [],
-    start: n.scores,
+    start: before.scores,
     scored: 0,
   };
-  round.must = n.leader === null ? opener(hands) : null;
-  round.turn = round.must === null ? n.leader : hands.findIndex(hand => hand.includes(round.must));
+  round.must = before.leader === null ? opener(hands) : null;
+  round.turn = round.must === null ? before.leader : hands.findIndex(hand => hand.includes(round.must));
   round.led = round.turn;
   return round;
 }
@@ -225,80 +225,81 @@ export function opener(hands) {
   return hands.flat().sort((a, b) => rank(b) - rank(a))[0];
 }
 
-export const options = n => (n.done ? [] : core.moves(n.line, n.must === null ? n.hands[n.turn] : [n.must]));
+export const options = game => (game.done ? [] : core.moves(game.line, game.must === null ? game.hands[game.turn] : [game.must]));
 // What the player whose turn it is has to do: play, draw or pass.
-export const duty = n => (n.done ? null : options(n).length ? 'play' : n.kind !== 'block' && n.stock.length ? 'draw' : 'pass');
+export const duty = game =>
+  game.done ? null : options(game).length ? 'play' : game.kind !== 'block' && game.stock.length ? 'draw' : 'pass';
 
 // Does what a move says: { t, arm }, 'draw' or 'pass'. False, with nothing changed, if it isn't allowed.
 // n.scored: what the last move earned.
-export function advance(n, move) {
-  const need = duty(n);
-  const p = n.turn;
-  const hand = n.hands[p];
+export function advance(game, move) {
+  const need = duty(game);
+  const player = game.turn;
+  const hand = game.hands[player];
   if (typeof move === 'string') {
     if (move !== need) return false;
-    const shown = [...new Set(n.line.arms.map(a => a.open))];
-    n.scored = 0;
-    n.list.push(move);
-    n.lacks[p] = n.drawn ? shown : [...new Set([...n.lacks[p], ...shown])]; // a tile drawn and kept may hold a number missing before
+    const shown = [...new Set(game.line.arms.map(a => a.open))];
+    game.scored = 0;
+    game.list.push(move);
+    game.lacks[player] = game.drawn ? shown : [...new Set([...game.lacks[player], ...shown])]; // a tile drawn and kept may hold a number missing before
     if (move === 'draw') {
-      hand.push(n.stock.pop());
-      n.drawn++;
+      hand.push(game.stock.pop());
+      game.drawn++;
       return true;
     }
-    if (++n.passes === n.players) finishRound(n, null);
-    else pass(n);
+    if (++game.passes === game.players) finishRound(game, null);
+    else pass(game);
     return true;
   }
-  if (!options(n).some(m => m.t === move?.t && m.arm === move.arm)) return false;
+  if (!options(game).some(m => m.t === move?.t && m.arm === move.arm)) return false;
   const { t, arm } = move;
-  n.line = core.place(n.line, move, n.kind === 'fives');
-  n.list.push({ t, arm });
-  n.tiles.push({ t, arm });
+  game.line = core.place(game.line, move, game.kind === 'fives');
+  game.list.push({ t, arm });
+  game.tiles.push({ t, arm });
   hand.splice(hand.indexOf(t), 1);
-  n.must = null;
-  n.passes = 0;
-  n.scored = n.kind === 'fives' ? core.fives(n.line) : 0;
-  n.scores = n.scores.map((v, side) => v + (side === p % 2 ? n.scored : 0));
-  if (!hand.length) finishRound(n, p);
-  else pass(n);
+  game.must = null;
+  game.passes = 0;
+  game.scored = game.kind === 'fives' ? core.fives(game.line) : 0;
+  game.scores = game.scores.map((v, side) => v + (side === player % 2 ? game.scored : 0));
+  if (!hand.length) finishRound(game, player);
+  else pass(game);
   return true;
 }
 
-function pass(n) {
-  n.turn = (n.turn + 1) % n.players;
-  n.drawn = 0;
+function pass(game) {
+  game.turn = (game.turn + 1) % game.players;
+  game.drawn = 0;
 }
 
-function finishRound(n, out) {
-  const { winner, points, pair } = core.settle(n.hands, out, n.kind === 'fives');
-  n.scores = n.scores.map((v, side) => v + (side === winner ? points : 0));
-  n.done = { out, winner, points, pair };
+function finishRound(game, out) {
+  const { winner, points, pair } = core.settle(game.hands, out, game.kind === 'fives');
+  game.scores = game.scores.map((v, side) => v + (side === winner ? points : 0));
+  game.done = { out, winner, points, pair };
 }
 
 // Who has won the match, once a round is over: the side at the target with more points. null: play on.
-export function champion(n) {
-  const [a, b] = n.scores;
+export function champion(game) {
+  const [a, b] = game.scores;
   const most = Math.max(a, b);
-  return n.done && most >= n.target && a !== b ? [a, b].indexOf(most) : null;
+  return game.done && most >= game.target && a !== b ? [a, b].indexOf(most) : null;
 }
 
 // The next round, led by whoever went out, or after a block by whoever led the last one.
-export const nextRound = (n, deck) => {
-  const { kind, players, two, level, target, scores, round, led, done } = n;
+export const nextRound = (game, deck) => {
+  const { kind, players, two, level, target, scores, round, led, done } = game;
   return deal({ kind, players, two, level, target, scores, round: round + 1, leader: done.out ?? led }, deck);
 };
 
 // All that player p may know, which is all the computer is ever told.
-export function viewOf(n, p) {
-  const seen = new Set([...n.hands[p], ...n.tiles.map(m => m.t)]);
+export function viewOf(game, player) {
+  const seen = new Set([...game.hands[player], ...game.tiles.map(m => m.t)]);
   return {
-    me: p,
-    kind: n.kind,
-    hand: n.must === null ? n.hands[p] : [n.must],
-    line: n.line,
-    counts: n.hands.map(h => h.length),
-    lacks: n.lacks,
+    me: player,
+    kind: game.kind,
+    hand: game.must === null ? game.hands[player] : [game.must],
+    line: game.line,
+    counts: game.hands.map(h => h.length),
+    lacks: game.lacks,
     unseen: core.TILES.map((_, t) => t).filter(t => !seen.has(t)),
   };
 }
@@ -396,34 +397,38 @@ export function spotFor(out, line, tips, { t, arm }, spinners) {
 }
 
 // ---- Saving --------------------------------------------------------------------------------------
-export const pack = n => {
-  const { kind, players, two, level, target, round, leader, deck, list, start } = n;
+export const pack = game => {
+  const { kind, players, two, level, target, round, leader, deck, list, start } = game;
   return { kind, players, two, level, target, round, leader, deck, list, start };
 };
 
 // A saved match, played through again move by move, or null if it isn't one worth going back to.
-export function restore(s) {
+export function restore(saved) {
   const whole = (v, from, to) => Number.isInteger(v) && v >= from && v <= to;
   if (
-    !s ||
-    !KINDS.includes(s.kind) ||
-    ![2, 4].includes(s.players) ||
-    !TARGETS.includes(s.target) ||
-    !whole(s.level, 0, 2) ||
-    !whole(s.round, 1, 999)
+    !saved ||
+    !KINDS.includes(saved.kind) ||
+    ![2, 4].includes(saved.players) ||
+    !TARGETS.includes(saved.target) ||
+    !whole(saved.level, 0, 2) ||
+    !whole(saved.round, 1, 999)
   )
     return null;
   if (
-    !Array.isArray(s.deck) ||
-    !Array.isArray(s.list) ||
-    !Array.isArray(s.start) ||
-    s.start.length !== 2 ||
-    !s.start.every(v => whole(v, 0, 9999))
+    !Array.isArray(saved.deck) ||
+    !Array.isArray(saved.list) ||
+    !Array.isArray(saved.start) ||
+    saved.start.length !== 2 ||
+    !saved.start.every(v => whole(v, 0, 9999))
   )
     return null;
-  if (s.deck.length !== 28 || !core.TILES.every((_, t) => s.deck.includes(t)) || !(s.leader === null || whole(s.leader, 0, s.players - 1)))
+  if (
+    saved.deck.length !== 28 ||
+    !core.TILES.every((_, t) => saved.deck.includes(t)) ||
+    !(saved.leader === null || whole(saved.leader, 0, saved.players - 1))
+  )
     return null;
-  const { kind, players, level, target, round, leader, deck, start } = s;
-  const n = deal({ kind, players, two: players === 2 && s.two ? 1 : 0, level, target, round, leader, scores: start }, deck);
-  return s.list.every(move => advance(n, move)) ? n : null;
+  const { kind, players, level, target, round, leader, deck, start } = saved;
+  const game = deal({ kind, players, two: players === 2 && saved.two ? 1 : 0, level, target, round, leader, scores: start }, deck);
+  return saved.list.every(move => advance(game, move)) ? game : null;
 }
