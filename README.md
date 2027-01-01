@@ -11,6 +11,8 @@ Dominoes for [Omarchy](https://omarchy.org) Game Vibes: against the computer, in
 
 The [story](docs/STORY.md) and the [walkthrough](docs/WALKTHROUGH.md) give everything away. [TECHNICAL.md](docs/TECHNICAL.md) says how it is built.
 
+**[Play in the browser](https://lantern-row-games.github.io/dominoes/)**, with nothing to install. It needs a keyboard, a mouse or a gamepad.
+
 ## Install
 
 ```bash
