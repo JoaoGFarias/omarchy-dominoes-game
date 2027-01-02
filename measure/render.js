@@ -6,11 +6,15 @@
 // times a second instead, for music and surroundings. seconds: how long to record (2 if left out). Both see everything in the
 // page. forgetSounds(): lets go of audio nodes that the game itself keeps, since every recording has an audio context of its own.
 const RATE_ = 48000;
+// A compressor that has just begun damps everything for a moment, and in silence it stands still. So each recording begins with a
+// second that isn't shown, in which a signal nobody could hear keeps it awake, as the music does in the game.
+const LEAD = 1;
 
 function pretendLive(offline) {
   return new Proxy(offline, {
     get(target, name) {
       if (name === 'state') return 'running';
+      if (name === 'resume') return () => {};
       const value = target[name];
       return typeof value === 'function' ? value.bind(target) : value;
     },
@@ -18,7 +22,7 @@ function pretendLive(offline) {
 }
 
 async function record({ play, each, seconds = 2 }) {
-  const offline = new OfflineAudioContext(2, seconds * RATE_, RATE_);
+  const offline = new OfflineAudioContext(2, (LEAD + seconds) * RATE_, RATE_);
   const later = [];
   const real = window.setTimeout;
   _audio = pretendLive(offline);
@@ -43,13 +47,19 @@ async function record({ play, each, seconds = 2 }) {
       }
       each?.();
     });
-  acting(() => (play ?? each)());
-  for (let n = 1; n < seconds * 60; n++)
-    offline.suspend(n / 60).then(() => {
-      step();
+  const faint = offline.createConstantSource();
+  faint.offset.value = 1e-5;
+  faint.connect(speakers());
+  faint.start();
+  for (let n = 0; n < seconds * 60; n++)
+    offline.suspend(LEAD + n / 60).then(() => {
+      if (n) step();
+      else acting(() => (play ?? each)());
       offline.resume();
     });
-  const buffer = await offline.startRendering();
+  const all = await offline.startRendering();
+  const buffer = new AudioBuffer({ length: seconds * RATE_, numberOfChannels: 2, sampleRate: RATE_ });
+  for (const side of [0, 1]) buffer.copyToChannel(all.getChannelData(side).subarray(LEAD * RATE_), side);
   _mixers.delete(_audio);
   _audio = null;
   return buffer;

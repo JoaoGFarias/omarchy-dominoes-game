@@ -21,6 +21,7 @@ async () => {
     T.audio = new Proxy(offline, {
       get: (target, name) => {
         if (name === 'state') return 'running';
+        if (name === 'resume') return () => {};
         const value = target[name];
         return typeof value === 'function' ? value.bind(target) : value;
       },
@@ -28,14 +29,27 @@ async () => {
     return offline;
   };
   const peak = buffer => [0, 1].reduce((most, n) => buffer.getChannelData(n).reduce((m, v) => Math.max(m, Math.abs(v)), most), 0);
+  // A compressor that has just begun damps everything for a moment, and in silence it stands still. In a game it has been
+  // running for a while, so a signal nobody could hear keeps it awake until the sound comes.
+  const START = 1;
+  const awake = (context, to) => {
+    const faint = context.createConstantSource();
+    faint.offset.value = 1e-5;
+    faint.connect(to);
+    faint.start();
+  };
   const heard = async (work, seconds = 0.5) => {
-    const offline = ears(seconds);
-    work(offline);
+    const offline = ears(START + seconds);
+    awake(offline, T.speakers());
+    offline.suspend(START).then(() => {
+      work();
+      offline.resume();
+    });
     return offline.startRendering();
   };
 
   // At full volume a sound is what it was before there were volumes: a compressor and nothing else.
-  const old = new OfflineAudioContext(2, 24000, 48000);
+  const old = new OfflineAudioContext(2, 48000 * (START + 0.5), 48000);
   const press = old.createDynamicsCompressor();
   for (const [name, value] of Object.entries({ threshold: -14, ratio: 8, attack: 0.003, release: 0.2 })) press[name].value = value;
   press.connect(old.destination);
@@ -43,14 +57,15 @@ async () => {
     const o = context.createOscillator();
     const g = context.createGain();
     o.type = 'square';
-    o.frequency.setValueAtTime(440, 0);
-    o.frequency.exponentialRampToValueAtTime(880, 0.12);
-    g.gain.setValueAtTime(volume, 0);
-    g.gain.exponentialRampToValueAtTime(0.0001, 0.12);
+    o.frequency.setValueAtTime(440, START);
+    o.frequency.exponentialRampToValueAtTime(880, START + 0.12);
+    g.gain.setValueAtTime(volume, START);
+    g.gain.exponentialRampToValueAtTime(0.0001, START + 0.12);
     o.connect(g).connect(to);
-    o.start(0);
-    o.stop(0.12);
+    o.start(START);
+    o.stop(START + 0.12);
   };
+  awake(old, press);
   tone(old, press, 0.15);
   const was = (await old.startRendering()).getChannelData(0);
   const is = (await heard(() => T.sound(440, 0.12, 'square', 880))).getChannelData(0);
@@ -61,7 +76,7 @@ async () => {
     for (let i = 0; i < 40; i++) T.noise(0.3, 0.9, 6000);
     for (let i = 0; i < 20; i++) T.sound(200 + i * 40, 0.3, 'square', 90, 0.5);
   });
-  out.neverClips = peak(crowd) > 0.5 && peak(crowd) < 1;
+  out.neverClips = peak(crowd) > 0.8 && peak(crowd) <= 1;
   if (!out.neverClips) errs.push(`many sounds at once reach ${peak(crowd)}`);
 
   // The options.
