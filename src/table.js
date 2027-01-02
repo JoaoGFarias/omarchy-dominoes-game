@@ -347,6 +347,7 @@ function resign() {
   show('playing');
   hush();
   scenes = [];
+  layOpen();
   const loser = game.two ? game.turn : 0;
   if (game.two) finish(true, say('wins', { who: nameOf(1 - loser).toLocaleUpperCase(LANG) }), say('gaveUp', { who: nameOf(loser) }));
   else finish(false, say('resigned'), say('final', { x: game.scores[0], y: game.scores[1], rounds: say('rounds', { n: game.round }) }));

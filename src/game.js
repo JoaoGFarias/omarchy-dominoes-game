@@ -22,6 +22,9 @@ let heldBack = '';
 let moving = true;
 let ghosts = [];
 let wantDraw = false;
+let faceUp = false; // every hand lies open: a round is over, or somebody gave up
+let looked = 0;
+let counted = 0;
 const seats = () => (game.players === 4 ? ['you', 'left', 'partner', 'right'] : game.two ? ['one', 'two'] : ['you', 'computer']);
 const nameOf = p => say(seats()[p]);
 const sideName = side => (game.players === 4 ? say(side ? 'them' : 'us') : nameOf(side));
@@ -242,7 +245,7 @@ function arrange(snap = false) {
     }
   };
   for (const o of spots(game.tiles, game.kind === 'fives')) aim(o.t, o.x, -0.31, o.z + SHIFT, lie(o.dx, o.dz));
-  const picking = mine() && !veil && !game.done && !scenes.length && duty(game) === 'play';
+  const picking = mine() && !veil && !faceUp && !scenes.length && duty(game) === 'play';
   const fits = new Set(options(game).map(m => m.t));
   game.hands.forEach((_, p) => {
     const seat = (p - me + game.players) % game.players;
@@ -251,7 +254,7 @@ function arrange(snap = false) {
     const room = side ? 8.4 : 17;
     const gap = Math.min(1.16, room / Math.max(1, list.length));
     const near = seat === 0;
-    const seen = near ? !veil : !!game.done;
+    const seen = faceUp || (near && !veil);
     list.forEach((t, i) => {
       const off = (i - (list.length - 1) / 2) * gap;
       if (side) {
@@ -290,6 +293,7 @@ function reset() {
   fresh = false;
   score = 0;
   veil = !!game.two && !game.done;
+  faceUp = !!game.done;
   $('round').hidden = true;
   lastPointer.copy(pointer);
   showChoices(old);
@@ -334,6 +338,10 @@ function commit(move) {
   }
   if (game.two && !game.done && game.turn !== p) veil = true;
   nextTurn();
+  if (game.done) {
+    faceUp = true;
+    looked = counted = 0;
+  }
   step(move === 'draw' ? 0.32 : move === 'pass' ? 0.75 : 0.42);
   arrange();
   keep();
@@ -352,10 +360,31 @@ function commit(move) {
         [659, 880, 1175].forEach((f, i) => setTimeout(() => sound(f, 0.14, 'triangle', f, 0.11), i * 60));
       }
     });
-  step(0.14, null, () => {
-    arrange();
-    if (game.done) showRound();
-  });
+  step(0.14, null, arrange);
+}
+
+// A round is over: for a moment the last tile and the open hands are all there is to see, and what was still held is
+// counted, tile by tile. Any of the main keys goes on.
+const LOOK = 2.6;
+const heldTiles = () => game.hands.flatMap((_, p) => handOf(p));
+function lookOn(dt, skip) {
+  looked += dt;
+  const held = heldTiles();
+  const due = Math.min(held.length, Math.floor((looked - 0.5) / Math.min(0.2, 1.4 / held.length)));
+  for (; counted < due; counted++) {
+    if (!calm()) tiles[held[counted]].userData.pop = 1;
+    sound(392 + counted * 22, 0.05, 'triangle', 392 + counted * 22, 0.09);
+  }
+  if (looked > LOOK || (looked > 0.6 && skip)) showRound();
+}
+
+// The same look at the hands when somebody gives up in the middle of a round. After a finished round it was there already.
+const lastMoment = () => (game.done ? 0 : 2.5);
+function layOpen() {
+  $('round').hidden = faceUp = true;
+  veil = false;
+  end = null;
+  arrange();
 }
 
 function showRound() {
@@ -392,6 +421,7 @@ function goOn() {
     );
   game = nextRound(game, shuffled());
   veil = !!game.two;
+  faceUp = false;
   keep();
   nextTurn();
   noise(0.5, 0.18, 1500);
@@ -514,7 +544,8 @@ function update(dt) {
   const click = wasClicked(0);
   const moved = pointerMoved();
   if (game.done) {
-    if (chosen || click) goOn();
+    if ($('round').hidden) lookOn(dt, chosen || click);
+    else if (chosen || click) goOn();
     return;
   }
   if (veil) {
@@ -593,8 +624,9 @@ function moveTiles(dt) {
 // The tile that is chosen, and the places where it could go.
 function showChoice(idle, need, pulse) {
   const held = idle && need === 'play' ? tiles[handOf(game.turn)[at]] : null;
-  halo.visible = !!held;
-  if (held && halo.parent !== held.userData.lift) held.userData.lift.add(halo);
+  const lit = held ?? (faceUp && game.tiles.length ? tiles[game.tiles.at(-1).t] : null); // the chosen tile, or the last one laid
+  halo.visible = !!lit;
+  if (lit && halo.parent !== lit.userData.lift) lit.userData.lift.add(halo);
   const list = held && game.tiles.length ? armsOf(handOf(game.turn)[at]) : [];
   ghosts.forEach((m, i) => {
     m.visible = i < list.length;
@@ -609,7 +641,7 @@ function showChoice(idle, need, pulse) {
 
 // Whose turn it is, the score, and what is left in the stock.
 function showStatus(idle, need) {
-  $('turn').hidden = !!game.done;
+  $('turn').hidden = faceUp;
   $('turn').dataset.side = game.turn % 2;
   $('turn').textContent = game.two
     ? say('turnOf', { who: nameOf(game.turn) })
@@ -662,7 +694,7 @@ function draw(dt) {
   moving = false;
   moveTiles(dt);
   showChoice(idle, need, pulse);
-  document.body.classList.toggle('playing', playing);
+  document.body.classList.toggle('playing', playing || state === 'ending');
   if (heraldTimer > 0 && (heraldTimer -= dt) <= 0) $('herald').classList.remove('show');
   const text = [
     game.turn,

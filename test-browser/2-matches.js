@@ -27,6 +27,7 @@ async () => {
   $('yield').click();
   await wait(100);
   out.gaveUp = T.state !== 'playing';
+  await until(() => T.state === 'over');
   const ends = [];
   const t0 = Date.now();
   let rounds = 0; // whole matches of every kind, all hands played by the test, every tile drawn

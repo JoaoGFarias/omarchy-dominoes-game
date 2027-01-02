@@ -2,6 +2,7 @@ window.T = {
   finish() {
     hush();
     for (let i = 0; i < 99 && scenes.length; i++) runScenes(1);
+    if (state === 'playing' && game.done && $('round').hidden) showRound();
   },
   tick(n) {
     for (let i = 0; i < n && state === 'playing'; i++) update(1 / 120);
@@ -13,13 +14,22 @@ window.T = {
     return state;
   },
   get busy() {
-    return scenes.length + (answer ? 1 : 0) + (waiting ? 1 : 0);
+    return scenes.length + (answer ? 1 : 0) + (waiting ? 1 : 0) + (state === 'playing' && game.done && $('round').hidden ? 1 : 0);
   },
   get thread() {
     return !!thread;
   },
   get veil() {
     return veil;
+  },
+  get faceUp() {
+    return faceUp;
+  },
+  get looked() {
+    return looked;
+  },
+  get sinceEnd() {
+    return sinceEnd();
   },
   commit,
   options,
