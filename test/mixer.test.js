@@ -17,6 +17,7 @@ const dice = (seed = 1) => {
   let n = seed;
   return () => (n = (n * 16807) % 2147483647) / 2147483647;
 };
+
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
 const peakOf = data => data.reduce((most, v) => Math.max(most, Math.abs(v)), 0);
 const rmsOf = data => Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length);
@@ -125,9 +126,21 @@ test('the mixer: a change turns everything to its new step, and silence only the
   mixer.set({ all: 0, music: 0 }, false);
   assert.deepEqual([all.gain.turns, music.gain.turns, other.gain.turns], [[[0, 12, 0.02]], [[0, 12, 0.02]], [[1, 12, 0.02]]]);
   mixer.set({ all: 5, music: 5 }, true);
-  assert.deepEqual([all.gain.turns[1], music.gain.turns[1]], [[0, 12, 0.02], [1, 12, 0.02]]);
+  assert.deepEqual(
+    [all.gain.turns[1], music.gain.turns[1]],
+    [
+      [0, 12, 0.02],
+      [1, 12, 0.02],
+    ],
+  );
   mixer.set({ all: 5, effects: 0 }, false);
-  assert.deepEqual([all.gain.turns[2], other.gain.turns[2]], [[1, 12, 0.02], [0, 12, 0.02]]);
+  assert.deepEqual(
+    [all.gain.turns[2], other.gain.turns[2]],
+    [
+      [1, 12, 0.02],
+      [0, 12, 0.02],
+    ],
+  );
   assert.equal(mixer.input('effects').gain.value, 1);
   mixer.set({ all: 5, voices: 0 }, false);
   assert.equal(mixer.input('voices').gain.value, 0); // made later, it has the newest step

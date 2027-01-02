@@ -13,7 +13,8 @@
     "record": "RECORD=1 node --test test/table.test.js test/think.test.js",
     "check": "npm test && npm run coverage && npm run mutation",
     "tidy": "bash scripts/tidy.sh",
-    "browser": "bash scripts/browser.sh"
+    "browser": "bash scripts/browser.sh",
+    "sounds": "bash measure/sounds.sh"
   },
   "mutationParts": 2,
   "mutation": {

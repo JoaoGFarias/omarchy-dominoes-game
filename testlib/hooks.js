@@ -41,6 +41,19 @@ window.T = {
   viewOf,
   show,
   calm,
+  set audio(context) {
+    _audio = context;
+    _places = null;
+    score_.bus = null;
+  },
+  get muted() {
+    return _muted;
+  },
+  speakers,
+  sound,
+  noise,
+  clack,
+  volumes,
   name: NAME,
   words: WORDS[LANG],
   end: resign,

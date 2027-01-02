@@ -315,11 +315,55 @@ function nextTurn() {
   }
 }
 
-function clack(strong) {
-  noise(0.045, 0.34 * strong, 2300);
-  noise(0.09, 0.2 * strong, 520);
-  sound(185, 0.06, 'triangle', 120, 0.17 * strong);
+// ---- Sound: bone on wood, by candlelight ---------------------------------------------------------
+const SOUND_KINDS = { effects: 5, surroundings: 5, music: 5 };
+const SOUND_SAMPLES = { effects: () => clack(0, 1) };
+const CANDLES = [
+  { kind: 'hiss', low: 260, high: 50, volume: 0.007, sway: [3, 0.5] }, // the room
+  { kind: 'hiss', low: 1500, high: 500, volume: 0.002, sway: [5, 0.9] }, // the draught at the flames
+  { kind: 'drops', times: 26, tone: [1400, 4200], decay: 260, volume: 0.02 }, // the wicks
+];
+// From which side a player, or a place on the table, is heard.
+const sideOf = p => ({ left: -0.55, right: 0.55 })[seats()[p]] ?? 0;
+const across = x => clamp(x / 14, -1, 1) * 0.6;
+
+// A tile is laid. Each of the 28 has a pitch of its own, and a double is heavier. The last tile of a hand is slammed down, and
+// those on the table jump.
+function clack(t, strong, x = 0, last = false) {
+  const heavy = core.isDouble(t) ? 0.84 : 1;
+  knockOn('bone', { volume: 0.42 * strong * (last ? 1.35 : 1), pitch: heavy * (0.94 + ((t * 11) % 28) * 0.0045), pan: across(x) });
+  if (!last) return;
+  knockOn('knuckle', { volume: 0.34, pitch: 0.8, pan: across(x) });
+  for (const [i, wait] of [0.07, 0.115, 0.15, 0.2].entries())
+    knockOn('bone', { volume: 0.09 - i * 0.018, pitch: 1.15 + i * 0.05, pan: 0.3 * (i % 2 ? 1 : -1), wait });
 }
+
+// The tiles are stirred face down, or pushed together at the end.
+function stir(seconds, volume) {
+  noise(seconds, 0.07 * volume, 900);
+  const count = Math.round(seconds * 30);
+  for (let i = 0; i < count; i++)
+    knockOn('bone', {
+      volume: (0.05 + Math.random() * 0.1) * volume,
+      pitch: 0.9 + Math.random() * 0.4,
+      pan: Math.random() * 1.2 - 0.6,
+      wait: ((i + Math.random()) / count) * seconds,
+    });
+}
+
+// Whoever can't play knocks on the table twice.
+const rap = p => [0, 0.17].forEach(wait => knockOn('knuckle', { volume: 0.34, pan: sideOf(p), wait }));
+// A tile is pulled from the stock, on the right, and stood up in front of whoever takes it.
+function pull(p) {
+  noise(0.14, 0.09, 1900);
+  knockOn('bone', { volume: 0.13, pitch: 1.2, pan: 0.5 });
+  knockOn('bone', { volume: 0.2, pitch: 1.05, pan: sideOf(p), wait: 0.2 });
+}
+
+// The hands are turned over, one tile after the other.
+const unfold = list =>
+  list.forEach((t, i) => knockOn('bone', { volume: 0.12, pitch: 1.12, pan: across(tiles[t].userData.to.x), wait: 0.12 + i * 0.035 }));
+const touch = volume => knockOn('bone', { volume, pitch: 1.6 });
 
 // Does a move, then lets the tiles settle before anyone goes on.
 function commit(move) {
@@ -329,12 +373,11 @@ function commit(move) {
   if (!advance(game, move)) return;
   if (move === 'pass') {
     herald(own ? say('youPass') : say('passes', { who }), 1.1);
-    sound(196, 0.09, 'triangle', 165, 0.16);
-    setTimeout(() => sound(165, 0.12, 'triangle', 130, 0.16), 110);
+    rap(p);
   }
   if (move === 'draw') {
     if (!own) herald(say('draws', { who }), 0.8);
-    noise(0.12, 0.1, 1700);
+    pull(p);
   }
   if (game.two && !game.done && game.turn !== p) veil = true;
   nextTurn();
@@ -345,6 +388,7 @@ function commit(move) {
   step(move === 'draw' ? 0.32 : move === 'pass' ? 0.75 : 0.42);
   arrange();
   keep();
+  if (game.done && move.t === undefined) unfold(heldTiles());
   if (move.t !== undefined) {
     tell(say(own ? 'youPlayed' : 'played', { who, tile: called(move.t) }));
     if (game.line) tell(endsNow());
@@ -352,7 +396,8 @@ function commit(move) {
   const earned = game.scored;
   if (move.t !== undefined)
     step(0, null, () => {
-      clack(core.isDouble(move.t) ? 1.25 : 1);
+      clack(move.t, core.isDouble(move.t) ? 1.25 : 1, tiles[move.t].userData.to.x, game.done?.out != null);
+      if (game.done) unfold(heldTiles());
       shake = 0.05;
       tiles[move.t].userData.pop = 1;
       if (earned) {
@@ -401,7 +446,9 @@ function showRound() {
   $('round-held').textContent = say('holding', { a: sideName(0), x: pair[0], b: sideName(1), y: pair[1] });
   fill($('round-next'), champion(game) === null ? 'nextRound' : 'seeResult', { n: game.round + 1 });
   tell(result());
-  if (winner === 0) sound(523, 0.3, 'triangle', 784, 0.13);
+  if (out === null)
+    [392, 370].forEach((f, i) => sound(f, 0.45, 'triangle', f, 0.08 + i * 0.01)); // nobody could go on: two notes that don't fit
+  else if (winner === 0) sound(523, 0.3, 'triangle', 784, 0.13);
   else sound(262, 0.3, 'triangle', 220, 0.13);
 }
 
@@ -424,7 +471,7 @@ function goOn() {
   faceUp = false;
   keep();
   nextTurn();
-  noise(0.5, 0.18, 1500);
+  stir(0.75, 1);
   step(0.7, null, () => arrange());
   arrange();
 }
@@ -581,7 +628,7 @@ function update(dt) {
       end = (end + side + list.length) % list.length;
       urge(say('whichEnd', { n: end + 1, on: armOpen(end) }));
     } else at = (at + side + hand.length) % hand.length;
-    sound(300, 0.025, 'triangle', 330, 0.06);
+    touch(0.09);
     return arrange();
   }
   if (moved || click) {
@@ -597,7 +644,7 @@ function update(dt) {
         at = over;
         end = null;
         arrange();
-        sound(300, 0.02, 'triangle', 330, 0.04);
+        touch(0.05);
       }
       if (click) play();
     }
@@ -691,6 +738,7 @@ function draw(dt) {
   const need = duty(game);
   const pulse = 0.5 + 0.5 * Math.sin(clock * 5);
   music(98, [0, 2, 3, 5, 7, 9, 10], false, playing || state === 'title');
+  ambience('candles', CANDLES, playing || state === 'title' || state === 'ending');
   moving = false;
   moveTiles(dt);
   showChoice(idle, need, pulse);
