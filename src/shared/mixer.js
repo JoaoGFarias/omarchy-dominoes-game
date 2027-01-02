@@ -22,8 +22,8 @@ export function safeCurve(points = 4097) {
   const half = (points - 1) / 2;
   return Float32Array.from({ length: points }, (_, i) => {
     const x = ((i - half) / half) * CURVE_REACH;
-    const over = Math.abs(x) - 0.8;
-    return over <= 0 ? x : Math.sign(x) * (0.8 + 0.2 * Math.tanh(over / 0.2));
+    const size = Math.abs(x);
+    return Math.sign(x) * (Math.min(size, 0.8) + 0.2 * Math.tanh(Math.max(0, size - 0.8) / 0.2));
   });
 }
 
@@ -80,27 +80,30 @@ function lowpassRound(data, hz, rate) {
   const k = 1 - Math.exp((-TURN * hz) / rate);
   const out = new Float32Array(data.length);
   let y = 0;
-  for (let round = 0; round < 2; round++)
-    for (let i = 0; i < data.length; i++) {
-      y += k * (data[i] - y);
+  for (const from of [data, data])
+    from.forEach((v, i) => {
+      y += k * (v - y);
       out[i] = y;
-    }
+    });
   return out;
 }
 
 const layerOf = {
   hiss(data, { low, high, volume, sway = [0, 0] }, rate, random) {
-    const white = Float32Array.from(data, () => random() * 2 - 1);
+    const white = Float32Array.from(data, () => random()); // from 0 to 1 will do: the second filter takes away what never changes
     const dull = lowpassRound(white, low, rate);
     const deep = lowpassRound(dull, high, rate);
     const loud = Math.sqrt(dull.reduce((sum, v, i) => sum + (v - deep[i]) ** 2, 0) / data.length); // so that volume is how loud it is, whatever is left of it
-    for (let i = 0; i < data.length; i++) data[i] += ((dull[i] - deep[i]) / loud) * volume * swell(sway, i / data.length);
+    dull.forEach((v, i) => {
+      data[i] += ((v - deep[i]) / loud) * volume * swell(sway, i / data.length);
+    });
   },
   hum(data, { tones, volume, sway = [0, 0] }, rate) {
     for (const [hz, share] of tones) {
       const rounds = 2 * Math.round((hz * data.length) / rate / 2); // even, so that both ears hear the same: see createPlaces
-      for (let i = 0; i < data.length; i++)
-        data[i] += Math.sin((TURN * rounds * i) / data.length) * share * volume * swell(sway, i / data.length);
+      data.forEach((v, i) => {
+        data[i] = v + Math.sin((TURN * rounds * i) / data.length) * share * volume * swell(sway, i / data.length);
+      });
     }
   },
   drops(data, { times, tone: [from, to], decay, volume }, rate, random) {
@@ -226,13 +229,13 @@ export function bakeKnock({ hit, rings, thump }, rate, random) {
   const k = 1 - Math.exp((-TURN * hit[2]) / rate);
   let dull = 0;
   let turned = 0;
-  for (let i = 0; i < data.length; i++) {
+  data.forEach((_, i) => {
     const t = i / rate;
     dull += k * (random() * 2 - 1 - dull);
     turned += (TURN * (thump[1] + (thump[0] - thump[1]) * Math.exp(-t * 60))) / rate;
     data[i] = dull * hit[0] * Math.exp(-t * hit[1]) + Math.sin(turned) * thump[2] * Math.exp(-t * thump[3]);
     for (const [hz, loud, over] of rings) data[i] += Math.sin(TURN * hz * t) * loud * Math.exp(-t * over);
-  }
+  });
   const peak = data.reduce((most, v) => Math.max(most, Math.abs(v)), 0);
   return data.map(v => v / peak);
 }

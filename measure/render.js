@@ -97,12 +97,14 @@ function measure(buffer) {
   };
 }
 
-function wave(buffer) {
+// Its shape, as wide and as high as the picture: the numbers say how long and how loud.
+function wave(buffer, { peak, long }) {
   const canvas = document.createElement('canvas');
   canvas.width = 420;
   canvas.height = 44;
   const ink = canvas.getContext('2d');
-  const data = buffer.getChannelData(0);
+  const all = [0, 1].map(n => buffer.getChannelData(n).subarray(0, Math.ceil(Math.max(0.05, long) * RATE_)));
+  const data = all[0].map((v, i) => (Math.abs(v) > Math.abs(all[1][i]) ? v : all[1][i]) / (peak || 1));
   ink.fillStyle = PALETTE.accent;
   for (let x = 0; x < canvas.width; x++) {
     let most = 0;
@@ -120,7 +122,7 @@ async function showSounds() {
     main table { border-collapse: collapse; } main td, main th { padding: 5px 12px; text-align: left; border-bottom: 1px solid var(--edge); } main button { pointer-events: auto; }
     main .bad { color: var(--red-text); font-weight: 700; } main canvas { display: block; }`;
   document.head.append(style);
-  box.innerHTML = `<h1>${NAME}: every sound</h1><p>Recorded at full volume, by the code that plays them in the game. Loudness is that of the loudest 0.4 seconds, in decibels (0 is the most there can be). Brightness is a rough pitch.</p>
+  box.innerHTML = `<h1>${NAME.replace('-sounds', '')}: every sound</h1><p>Recorded at full volume, by the code that plays them in the game. Loudness is that of the loudest 0.4 seconds, in decibels (0 is the most there can be). Brightness is a rough pitch.</p>
     <p><button id="all-in-turn">Play all, one after the other</button> <button id="no-more">Stop</button></p><table><tr><th></th><th>Sound</th><th>When</th><th>Picture</th><th>Peak</th><th>Loudness</th><th>Length</th><th>Brightness</th></tr></table>`;
   document.body.append(box);
   const table = box.querySelector('table');
@@ -163,7 +165,16 @@ async function showSounds() {
       run++;
       start(buffer);
     };
-    const cells = [button, one.name, one.says ?? '', wave(buffer), found.peak, `${found.loud} dB`, `${found.long} s`, `${found.hz} Hz`];
+    const cells = [
+      button,
+      one.name,
+      one.says ?? '',
+      wave(buffer, found),
+      found.peak,
+      `${found.loud} dB`,
+      `${found.long} s`,
+      `${found.hz} Hz`,
+    ];
     row.append(
       ...cells.map(cell => {
         const td = document.createElement('td');

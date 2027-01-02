@@ -75,6 +75,7 @@ test('kept volumes: what was saved counts, if it is a step and the game has the 
   assert.deepEqual(keepVolumes({ all: 0, effects: 5, music: 3, voices: 1 }, first), { all: 0, effects: 5, music: 3 });
   assert.deepEqual(keepVolumes({ all: 6, effects: -1, music: 2.5 }, first), { all: 5, effects: 5, music: 2 });
   assert.deepEqual(keepVolumes({ all: '3', effects: null, music: NaN }, first), { all: 5, effects: 5, music: 2 });
+  assert.deepEqual(keepVolumes({ music: 5, effects: 0 }, first), { all: 5, effects: 0, music: 5 });
   assert.deepEqual(keepVolumes('junk', {}), { all: 5 });
 });
 
@@ -332,6 +333,7 @@ test('everything a game can knock on is short, never clips, and is over at its e
     const data = bakeKnock(body, 48000, dice());
     assert.ok(data.length > 4800 && data.length < 16000, `${name} ${data.length}`);
     near(peakOf(data), 1);
+    assert.ok(name === 'cloth' ? !body.rings.length : body.rings.length > 1, `${name} rings`);
     assert.ok(peakOf(data.slice(-200)) < 0.003, `${name} ${peakOf(data.slice(-200))}`);
   }
 });
