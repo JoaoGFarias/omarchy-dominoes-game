@@ -23,6 +23,7 @@
 | `kit.js` | What can be tested without a page: picking the language, joining sentences, colour contrast, the log book, lowering sharpness on a slow computer, lines for a screen reader, the gamepad |
 | `binds.js` | Changing keys and gamepad buttons |
 | `mixer.js` | Volumes, the sound of places and of things that are knocked on. Works without a page |
+| `instruments.js` | Tones that glide, air, voices without words, and places made before they are heard. Works without a page. Only for games that include it; this one doesn't |
 | `base.js` | The 3D renderer and camera, theme colours, saves, language, keys, gamepad, pointer and sound |
 | `aid.js` | Options, the controls screen, screen readers, and what happens when something breaks |
 | `effects.js` | Glow, music, surroundings, knocks and slow motion |
@@ -55,7 +56,7 @@ What a game writes:
 
 Here `SOUND_KINDS`, the candles (`CANDLES`) and the sounds of the tiles stand in `src/game.js` under "Sound".
 
-**To judge them:** `npm run build && node measure/page.mjs` makes `sounds.html`, a page with a play button for every sound, its picture and its numbers. `npm run sounds` also prints the numbers, and fails if a sound clips or is silent. The sounds are listed in `measure/list.js`. For another game, copy `measure/` and write its own list. The numbers can't say whether a sound is good: that takes ears.
+**To judge them:** `npm run build && node measure/page.mjs` makes `sounds.html`, a page with a play button for every sound, its picture and its numbers. `npm run sounds` also prints the numbers, and fails if a sound clips or is silent, or after four minutes, with what it was waiting for. The sounds are listed in `measure/list.js`. For another game, copy `measure/` and write its own list. With a `REAL_ROUND` in it, a real round plays itself and the page shows its busiest moment. The numbers can't say whether a sound is good: that takes ears.
 
 ## State and saves
 
@@ -70,7 +71,7 @@ Add it to `KINDS`, give it its rules in `rules.js`, a button in `page.html` and 
 ## Tests
 
 - `npm test`: checks that `index.html` is up to date, then unit tests. Some results are compared with recordings; `npm run record` makes new ones.
-- `npm run coverage`: 100% of lines, branches and functions of `rules.js` and three shared files.
+- `npm run coverage`: 100% of lines, branches and functions of `rules.js` and four shared files.
 - `npm run mutation`: fails if a change to them goes unnoticed. Needs Node 24 or newer.
 - `npm run browser`: plays matches in a headless browser. Needs `playwright-cli`.
 
