@@ -4,6 +4,8 @@ Numbers are MAJOR.MINOR.PATCH. MAJOR: something saved or shared from before no l
 
 ## Next
 
+## 1.1.0 (2027-01-02)
+
 - The end of a round is seen before the words cover it: the last tile, every hand turned over, and the tiles that count, one by one. Space or a click goes on sooner.
 - Whoever gives up sees all the hands first.
 
