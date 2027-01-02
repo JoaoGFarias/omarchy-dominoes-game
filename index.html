@@ -445,12 +445,12 @@ function createMixer(context, volumes, silent = false, bare = false) {
 //   { kind: 'hum', tones: [[50, 1], [100, 0.4]], volume: 0.01 }          lamps, engines, a ship
 //   { kind: 'drops', times: 30, tone: [900, 2400], decay: 90, volume: 0.05 }   fire, rain on a roof, a clock far off
 // low and high: how much of the noise is left, in Hz. sway: how many times a round it swells, and how deep, from 0 to 1.
-const TURN = Math.PI * 2;
-const swell = ([times, depth], share) => 1 - depth * (0.5 + 0.5 * Math.cos(TURN * Math.round(times) * share));
+const FULL_TURN = Math.PI * 2;
+const swell = ([times, depth], share) => 1 - depth * (0.5 + 0.5 * Math.cos(FULL_TURN * Math.round(times) * share));
 
 // A soft filter that goes round twice: the second time it begins as it ended, so there is no seam.
 function lowpassRound(data, hz, rate) {
-  const k = 1 - Math.exp((-TURN * hz) / rate);
+  const k = 1 - Math.exp((-FULL_TURN * hz) / rate);
   const out = new Float32Array(data.length);
   let y = 0;
   for (const from of [data, data])
@@ -475,7 +475,7 @@ const layerOf = {
     for (const [hz, share] of tones) {
       const rounds = 2 * Math.round((hz * data.length) / rate / 2); // even, so that both ears hear the same: see createPlaces
       data.forEach((v, i) => {
-        data[i] = v + Math.sin((TURN * rounds * i) / data.length) * share * volume * swell(sway, i / data.length);
+        data[i] = v + Math.sin((FULL_TURN * rounds * i) / data.length) * share * volume * swell(sway, i / data.length);
       });
     }
   },
@@ -486,7 +486,7 @@ const layerOf = {
       const hz = from + random() * (to - from);
       const loud = volume * (0.3 + 0.7 * random());
       for (let i = 0; i < length; i++)
-        data[(start + i) % data.length] += Math.sin((TURN * hz * i) / rate) * Math.exp((-i * decay) / rate) * loud;
+        data[(start + i) % data.length] += Math.sin((FULL_TURN * hz * i) / rate) * Math.exp((-i * decay) / rate) * loud;
     }
   },
 };
@@ -599,15 +599,15 @@ const BODIES = {
 function bakeKnock({ hit, rings, thump }, rate, random) {
   const last = Math.min(hit[1], thump[3], ...rings.map(([, , over]) => over));
   const data = new Float32Array(Math.ceil((7 / last) * rate));
-  const k = 1 - Math.exp((-TURN * hit[2]) / rate);
+  const k = 1 - Math.exp((-FULL_TURN * hit[2]) / rate);
   let dull = 0;
   let turned = 0;
   data.forEach((_, i) => {
     const t = i / rate;
     dull += k * (random() * 2 - 1 - dull);
-    turned += (TURN * (thump[1] + (thump[0] - thump[1]) * Math.exp(-t * 60))) / rate;
+    turned += (FULL_TURN * (thump[1] + (thump[0] - thump[1]) * Math.exp(-t * 60))) / rate;
     data[i] = dull * hit[0] * Math.exp(-t * hit[1]) + Math.sin(turned) * thump[2] * Math.exp(-t * thump[3]);
-    for (const [hz, loud, over] of rings) data[i] += Math.sin(TURN * hz * t) * loud * Math.exp(-t * over);
+    for (const [hz, loud, over] of rings) data[i] += Math.sin(FULL_TURN * hz * t) * loud * Math.exp(-t * over);
   });
   const peak = data.reduce((most, v) => Math.max(most, Math.abs(v)), 0);
   return data.map(v => v / peak);
