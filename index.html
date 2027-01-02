@@ -3996,11 +3996,11 @@ const across = x => clamp(x / 14, -1, 1) * 0.6;
 // those on the table jump.
 function clack(t, strong, x = 0, last = false) {
   const heavy = core.isDouble(t) ? 0.84 : 1;
-  knockOn('bone', { volume: 0.42 * strong * (last ? 1.35 : 1), pitch: heavy * (0.94 + ((t * 11) % 28) * 0.0045), pan: across(x) });
+  knockOn('bone', { volume: 0.29 * strong * (last ? 1.35 : 1), pitch: heavy * (0.94 + ((t * 11) % 28) * 0.0045), pan: across(x) });
   if (!last) return;
-  knockOn('knuckle', { volume: 0.34, pitch: 0.8, pan: across(x) });
+  knockOn('knuckle', { volume: 0.24, pitch: 0.8, pan: across(x) });
   for (const [i, wait] of [0.07, 0.115, 0.15, 0.2].entries())
-    knockOn('bone', { volume: 0.09 - i * 0.018, pitch: 1.15 + i * 0.05, pan: 0.3 * (i % 2 ? 1 : -1), wait });
+    knockOn('bone', { volume: 0.07 - i * 0.013, pitch: 1.15 + i * 0.05, pan: 0.3 * (i % 2 ? 1 : -1), wait });
 }
 
 // The tiles are stirred face down, or pushed together at the end.
@@ -4009,7 +4009,7 @@ function stir(seconds, volume) {
   const count = Math.round(seconds * 30);
   for (let i = 0; i < count; i++)
     knockOn('bone', {
-      volume: (0.05 + Math.random() * 0.1) * volume,
+      volume: (0.04 + Math.random() * 0.07) * volume,
       pitch: 0.9 + Math.random() * 0.4,
       pan: Math.random() * 1.2 - 0.6,
       wait: ((i + Math.random()) / count) * seconds,
@@ -4017,17 +4017,17 @@ function stir(seconds, volume) {
 }
 
 // Whoever can't play knocks on the table twice.
-const rap = p => [0, 0.17].forEach(wait => knockOn('knuckle', { volume: 0.34, pan: sideOf(p), wait }));
+const rap = p => [0, 0.17].forEach(wait => knockOn('knuckle', { volume: 0.2, pan: sideOf(p), wait }));
 // A tile is pulled from the stock, on the right, and stood up in front of whoever takes it.
 function pull(p) {
   noise(0.14, 0.09, 1900);
-  knockOn('bone', { volume: 0.13, pitch: 1.2, pan: 0.5 });
-  knockOn('bone', { volume: 0.2, pitch: 1.05, pan: sideOf(p), wait: 0.2 });
+  knockOn('bone', { volume: 0.08, pitch: 1.2, pan: 0.5 });
+  knockOn('bone', { volume: 0.13, pitch: 1.05, pan: sideOf(p), wait: 0.2 });
 }
 
 // The hands are turned over, one tile after the other.
 const unfold = list =>
-  list.forEach((t, i) => knockOn('bone', { volume: 0.12, pitch: 1.12, pan: across(tiles[t].userData.to.x), wait: 0.12 + i * 0.035 }));
+  list.forEach((t, i) => knockOn('bone', { volume: 0.08, pitch: 1.12, pan: across(tiles[t].userData.to.x), wait: 0.12 + i * 0.035 }));
 const touch = volume => knockOn('bone', { volume, pitch: 1.6 });
 
 // Does a move, then lets the tiles settle before anyone goes on.
@@ -4293,7 +4293,7 @@ function update(dt) {
       end = (end + side + list.length) % list.length;
       urge(say('whichEnd', { n: end + 1, on: armOpen(end) }));
     } else at = (at + side + hand.length) % hand.length;
-    touch(0.09);
+    touch(0.06);
     return arrange();
   }
   if (moved || click) {
@@ -4309,7 +4309,7 @@ function update(dt) {
         at = over;
         end = null;
         arrange();
-        touch(0.05);
+        touch(0.035);
       }
       if (click) play();
     }

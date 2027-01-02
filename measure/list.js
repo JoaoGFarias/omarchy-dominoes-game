@@ -29,7 +29,7 @@ const SOUND_LIST = [
   { name: 'Tiles stirred', says: 'A new round', play: () => stir(0.75, 1) },
   { name: 'Before: tiles stirred', says: 'Version 1.1.0', play: before([[0.5, 0.18, 1500]], []) },
   { name: 'Tiles pushed together', says: 'Somebody gives up', play: () => stir(0.5, 0.7) },
-  { name: 'Another tile chosen', says: 'With the keys', play: () => touch(0.09) },
+  { name: 'Another tile chosen', says: 'With the keys', play: () => touch(0.06) },
   { name: 'Fits nowhere', play: () => sound(150, 0.09, 'triangle', 110, 0.12) },
   { name: 'Hint', play: () => sound(880, 0.1, 'triangle', 990, 0.1) },
   {
